@@ -17,8 +17,8 @@ Each package or feature module is split into these files, and each file keeps to
 - `repository.py` (or a `repository/` package when there are several): all database access.
   Repositories take and return domain objects, hide queries and ORM details, and hold no
   business rules.
-- `config.py`: settings, read from the environment once (for example with
-  `pydantic-settings`) into a typed object that is passed in, not read from globals.
+- `config.py`: settings, read from the environment once with a `pydantic-settings`
+  `BaseSettings` class into a typed object that is passed in, not read from globals.
 Dependencies point one way only: controller -> service -> repository, and all of them may
 use config and the domain models. Never call a repository from a controller or a controller
 from a service. Put new code in the file that matches its role, creating the file if the
@@ -42,8 +42,8 @@ Style and idioms:
 
 Object-oriented design:
 - Model domain concepts as small classes with behaviour, not dicts passed around. Use
-  `@dataclass(frozen=True, slots=True)` for value objects, or the repository's existing
-  model library (for example Pydantic) at boundaries that parse external input.
+  Pydantic models for anything that is validated (see below); a plain
+  `@dataclass(frozen=True, slots=True)` is fine for internal values that need no validation.
 - Keep invariants inside the class: validate in the constructor or `__post_init__`, and
   expose methods that keep the object valid instead of letting callers mutate fields.
 - Prefer composition over inheritance. Inherit only for a true "is-a" relationship; keep
@@ -55,6 +55,26 @@ Object-oriented design:
 - Use `@property` for computed attributes, `@classmethod` for alternative constructors,
   and `@staticmethod` sparingly (a module function is often clearer).
 - Use `enum.Enum` (or `StrEnum`) for fixed sets of values instead of bare strings.
+
+Validation with Pydantic (required):
+- Use Pydantic (v2) for all data validation. Don't hand-write `if not isinstance(...)` or
+  manual dict checks, and don't add another validation library.
+- Request and response bodies are Pydantic `BaseModel`s declared in the controller (or a
+  `schemas.py` next to it). Return response models, never raw dicts or ORM rows.
+- Express rules declaratively: types, `Field(min_length=..., gt=..., pattern=...)`,
+  `Annotated` constraints, `Literal`/`Enum` for fixed values, `@field_validator` for one
+  field and `@model_validator` for rules across fields.
+- Domain models that must always be valid are Pydantic models too, usually with
+  `model_config = ConfigDict(frozen=True, extra="forbid")`. Use `extra="forbid"` on
+  input models so unknown fields are rejected.
+- Validate at every boundary: HTTP input, message payloads read by the worker, rows mapped
+  from the database (`Model.model_validate(row, from_attributes=True)` or `TypeAdapter`),
+  third-party API responses, and settings via `pydantic-settings`.
+- Turn `ValidationError` into the framework's error response at the edge (FastAPI does this
+  for request models); services raise their own domain errors, not `ValidationError`.
+- Serialise with `model_dump()` / `model_dump_json()`, not `dict()` or `json.dumps` on models.
+- Test validation rules directly: valid input passes, each invalid case raises
+  `ValidationError`, using `pytest.mark.parametrize`.
 
 Design patterns, when the problem calls for them (don't add a pattern for its own sake):
 - Repository: hide persistence behind an interface the domain depends on.
