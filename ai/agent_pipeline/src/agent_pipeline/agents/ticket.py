@@ -73,7 +73,7 @@ def refine_story(
 
 
 def create_story_issue(github: GitHubClient, story: Story, *, ready: bool = True) -> dict[str, Any]:
-    """File a story on GitHub. Stories approved in the UI go straight to agent:ready."""
+    """File a story on GitHub. Stories with no open questions go straight to agent:ready."""
     state = labels.READY if ready else labels.TRIAGE
     return github.create_issue(issue_title(story), render_issue_body(story), [labels.STORY, state])
 

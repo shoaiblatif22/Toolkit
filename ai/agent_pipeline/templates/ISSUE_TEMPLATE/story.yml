@@ -1,0 +1,78 @@
+# Story issue form for the agent pipeline. Repository agnostic: copy this folder to
+# .github/ISSUE_TEMPLATE/ in any repo that runs the pipeline. Keep the field labels as they
+# are, because the pipeline finds each section by its label. The pipeline needs the
+# "story" label (or one listed under story_labels in pipeline.yaml) on every story.
+name: Story
+description: A piece of work the agent pipeline can build and test
+title: "[Story]: "
+labels: ["story", "agent:triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe one small, testable piece of work. The ticket agent checks the story first.
+        When it is labelled `agent:ready`, the coding agent builds it, oldest first, and opens
+        a pull request for human review once every test passes.
+  - type: textarea
+    id: story
+    attributes:
+      label: Story
+      description: Who wants this, what they want, and why.
+      placeholder: As a <type of user>, I want <goal>, so that <benefit>.
+    validations:
+      required: true
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Requirements
+      description: What must be true when this is done, one per line. Include limits on speed, security or compatibility.
+      placeholder: |
+        - <the system does X when Y>
+        - <non-functional requirement, e.g. responds within N ms>
+    validations:
+      required: true
+  - type: textarea
+    id: user_flow
+    attributes:
+      label: User Interaction / Design / User Flow
+      description: The steps a user (or calling system) takes, the screens, commands or API calls involved, and links to designs.
+      placeholder: |
+        1. <user or client does something>
+        2. <system responds with something>
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: One per line, in Given / When / Then form. Each must be checkable by a test.
+      placeholder: |
+        - [ ] Given <starting state>, when <action>, then <expected result>
+        - [ ] Given <error case>, when <action>, then <expected error>
+    validations:
+      required: true
+  - type: textarea
+    id: testing
+    attributes:
+      label: Testing
+      description: The unit tests and integration tests you expect, and any manual checks.
+      placeholder: |
+        - Unit: <behaviour to cover>
+        - Integration: <end-to-end path to cover>
+    validations:
+      required: true
+  - type: input
+    id: depends_on
+    attributes:
+      label: Depends on
+      description: Issues that must be closed before this one is built, for example #12, #15.
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: Anything a reader might expect here that this story does not cover.
+  - type: textarea
+    id: definition_of_done
+    attributes:
+      label: Definition of done
+      description: Any extra checks beyond the acceptance criteria, such as docs or migrations.

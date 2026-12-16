@@ -4,7 +4,7 @@ Turns GitHub **story** issues into pull requests with four agents:
 
 | Agent | Job | Can edit code |
 | --- | --- | --- |
-| Ticket | Refines rough ideas into stories (Streamlit UI or CLI), files them, checks human-written stories | No |
+| Ticket | Checks human-written story issues; can also refine a rough idea into a story from the CLI | No |
 | Coding | Implements the story and its unit tests | Yes |
 | Integration test | Merges latest main, wires the feature in, adds integration tests | Yes |
 | Validation | Checks every acceptance criterion against the code and real test output | No (read-only) |
@@ -32,9 +32,11 @@ GitHub enforces human review.
 
 ## Story issues
 
-`.github/ISSUE_TEMPLATE/story.yml` (copy it into each target repo) has the required sections:
-Story, Requirements, User Interaction / Design / User Flow, Acceptance Criteria, Testing, plus
-optional Depends on and Out of scope.
+Stories are written as GitHub issues. `templates/ISSUE_TEMPLATE/` holds a repository-agnostic
+issue form: copy the folder to `.github/ISSUE_TEMPLATE/` in any target repo and "Story" appears
+under New issue. It asks for Story, Requirements, User Interaction / Design / User Flow,
+Acceptance Criteria and Testing, plus optional Depends on, Out of scope and Definition of done.
+Keep the field labels unchanged, because the pipeline finds each section by its heading.
 
 Existing backlogs work too: `##` or `###` headings, and aliases such as "User story",
 "Business acceptance criteria", "Technical notes", "Testing required", "Dependencies"
@@ -54,7 +56,7 @@ The next story is the oldest open `story` + `agent:ready` issue (`priority:high`
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
    Reasoning effort defaults to `medium` for every agent; override it per agent under
    `reasoning:` (`minimal` to `max`, or `null` for the model's own default).
-2. Copy `.github/ISSUE_TEMPLATE/` from this repo.
+2. Copy `templates/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`.
 3. Copy `examples/agent-pipeline-caller.yml` to `.github/workflows/`.
 4. Add secrets: `TOOLKIT_TOKEN` (read access to Toolkit), the API keys for the providers you
    use (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `SELFHOSTED_LLM_KEY`), and
@@ -72,8 +74,7 @@ self-hosted runner next to it.
 ## Local use
 
 ```bash
-pip install -e ".[ui,dev]"
-agent-pipeline ui                    # Streamlit ticket UI
+pip install -e ".[dev]"
 agent-pipeline ticket "idea" --create
 agent-pipeline check 12              # ticket agent checks issue #12
 agent-pipeline next                  # build the next ready story
@@ -81,17 +82,10 @@ agent-pipeline run 12 [--resume]     # build one story, or resume from its check
 pytest                               # tests use scripted models, no API keys needed
 ```
 
-### Ticket UI
-
-1. **New ticket**: fill in the story fields (only title and story are required).
-2. **Refine**: the ticket agent returns a cleaned-up story, clarifying questions, assumptions
-   and possible duplicates. Answer, edit, and refine again as often as you like.
-3. **Preview and create**: shows the exact issue; creating it labels it `agent:ready`.
-4. **Queue** tab: stories in pickup order and by state.
-
 ## Layout
 
 ```
+templates/         issue form to copy into target repos
 src/agent_pipeline/
   config.py        pipeline.yaml schema
   llm.py           any-provider model factory
@@ -104,6 +98,5 @@ src/agent_pipeline/
   agents/          ticket.py, code_agents.py
   prompts/         one instructions file per agent
   github/          REST client, labels, ordered queue
-  ui/app.py        Streamlit ticket UI
   cli.py           agent-pipeline command
 ```

@@ -5,9 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import subprocess
 import sys
-from pathlib import Path
 
 from .config import load_config
 
@@ -25,7 +23,7 @@ def cmd_next(args) -> int:
 
     state = run_next(_runtime(args))
     if state is None:
-        print("No ready stories (or one is already in progress).")
+        print("Nothing to build. See the reason above.")
         return 0
     print(json.dumps({k: state.get(k) for k in ("issue_number", "status", "pr_url")}))
     return 0 if state.get("status") == "pr_open" else 1
@@ -72,12 +70,6 @@ def cmd_labels(args) -> int:
     return 0
 
 
-def cmd_ui(args) -> int:
-    app = Path(__file__).parent / "ui" / "app.py"
-    env_args = ["--", "--config", args.config]
-    return subprocess.call([sys.executable, "-m", "streamlit", "run", str(app), *env_args])
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="agent-pipeline")
     p.add_argument("--config", default="pipeline.yaml", help="path to pipeline.yaml")
@@ -100,7 +92,6 @@ def main(argv: list[str] | None = None) -> int:
     t.set_defaults(fn=cmd_ticket)
 
     sub.add_parser("labels", help="create the pipeline labels in the repo").set_defaults(fn=cmd_labels)
-    sub.add_parser("ui", help="open the Streamlit ticket UI").set_defaults(fn=cmd_ui)
 
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
