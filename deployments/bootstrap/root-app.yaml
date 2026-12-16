@@ -1,0 +1,20 @@
+# App of apps: Argo CD syncs every Application in deployments/apps.
+# Apply once after installing Argo CD: kubectl apply -f deployments/bootstrap/root-app.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/shoaiblatif22/Toolkit.git
+    targetRevision: main
+    path: deployments/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

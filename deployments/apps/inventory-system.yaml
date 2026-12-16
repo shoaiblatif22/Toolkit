@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: inventory-system
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/shoaiblatif22/Toolkit.git
+    targetRevision: main
+    path: deployments/workloads/inventory-system
+    helm:
+      valueFiles:
+        - values.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: inventory-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
