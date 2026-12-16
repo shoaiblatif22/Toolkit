@@ -78,6 +78,10 @@ that's already done:
 - A cancelled run marks its issue `agent:blocked`, so the queue isn't stuck.
 - `agent-pipeline run N --fresh` ignores the checkpoint and starts again.
 
+If you write your own workflow instead of calling the reusable one, set `cache-mode: write` on
+the build job: runs started by issue events otherwise get read-only cache access and the
+checkpoint is never saved.
+
 ## Setup in a target repo
 
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
