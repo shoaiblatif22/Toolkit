@@ -23,6 +23,9 @@ providers:
     base_url: http://localhost:11434/v1
     api_key_env: SELFHOSTED_LLM_KEY   # optional
 
+# Labels that mark an issue the agents may build (any one of them, plus agent:ready).
+story_labels: ["story"]   # e.g. ["type: story", "type: chore"] for an existing backlog
+
 commands:
   setup: pip install -e ".[dev]"
   unit_tests: pytest tests/unit -q

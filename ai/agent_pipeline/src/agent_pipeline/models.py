@@ -12,14 +12,21 @@ class Story(BaseModel):
 
     title: str = Field(description="Short imperative title, without a [Story] prefix")
     user_story: str = Field(description="As a <user>, I want <goal>, so that <benefit>.")
-    requirements: list[str] = Field(description="Functional and non-functional requirements")
-    user_flow: str = Field(description="User interaction, design notes and step-by-step user flow")
+    requirements: list[str] = Field(
+        default_factory=list, description="Functional and non-functional requirements"
+    )
+    user_flow: str = Field(
+        default="", description="User interaction, design notes and step-by-step user flow"
+    )
     acceptance_criteria: list[str] = Field(
         description="Testable criteria, each in Given / When / Then form"
     )
     testing: str = Field(description="Expected unit tests, integration tests and manual checks")
     depends_on: list[int] = Field(default_factory=list, description="Issue numbers that must close first")
     out_of_scope: str | None = None
+    definition_of_done: list[str] = Field(
+        default_factory=list, description="Team checklist the change must also satisfy"
+    )
 
 
 class DuplicateCandidate(BaseModel):

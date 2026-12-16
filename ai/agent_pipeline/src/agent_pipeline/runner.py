@@ -41,7 +41,7 @@ def run_issue(rt: Runtime, number: int, *, resume: bool = False,
 
 def run_next(rt: Runtime, **kw: Any) -> PipelineState | None:
     """Claim and run the next ready story. Returns None when the queue is empty."""
-    issue = queue.next_issue(rt.github)
+    issue = queue.next_issue(rt.github, rt.config.story_labels)
     if issue is None:
         return None
     queue.claim(rt.github, issue["number"])
