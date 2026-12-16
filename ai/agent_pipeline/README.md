@@ -55,7 +55,7 @@ The next story is the oldest open `story` + `agent:ready` issue (`priority:high`
 
 Every coding, integration and validation run gets general clean-code rules (in
 `prompts/coding.md` and `prompts/integration.md`). On top of those, a language guide from
-`prompts/languages/` is added for the repo's language. `python.md` sets the project layout (`__main__.py` entry point, `controller.py` endpoints with no business logic, `service.py` business logic, `repository.py` database access, `config.py` settings) and covers typing and idioms,
+`prompts/languages/` is added for the repo's language. `python.md` sets the project layout (`__main__.py` entry point, `controller.py` endpoints with no business logic, `service.py` business logic, `repository.py` database access, `config.py` settings) requires Pydantic for all data validation (request and response models, domain models, message payloads, settings), and covers typing and idioms,
 OOP and SOLID, when to use common design patterns (repository, service layer, strategy,
 adapter, dependency injection), error handling and pytest conventions. The language is
 detected from marker files such as `pyproject.toml`, or set with `language:` in

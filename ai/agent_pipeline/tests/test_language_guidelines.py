@@ -35,6 +35,7 @@ def test_python_guide_is_available():
     assert "python" in available_languages()
     guide = language_guide("python")
     assert "Design patterns" in guide
+    assert "Validation with Pydantic (required)" in guide
     for part in ("__main__.py", "controller.py", "service.py", "repository.py", "config.py"):
         assert part in guide
     assert language_guide("cobol") == ""
