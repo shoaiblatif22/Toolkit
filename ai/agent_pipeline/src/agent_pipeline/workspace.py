@@ -1,0 +1,121 @@
+"""A git checkout of the target repo that agents can read, write and test in."""
+
+from __future__ import annotations
+
+import fnmatch
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+
+from .models import TestReport
+
+OUTPUT_TAIL = 8000
+IGNORED_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".agent-work",
+                ".pytest_cache", ".mypy_cache", ".ruff_cache", "dist", "build"}
+
+
+class WorkspaceError(RuntimeError):
+    pass
+
+
+@dataclass
+class Workspace:
+    root: Path
+
+    # -- paths -------------------------------------------------------------------------
+    def resolve(self, rel: str) -> Path:
+        """Resolve a repo-relative path, refusing anything outside the checkout or in .git."""
+        p = (self.root / rel).resolve()
+        root = self.root.resolve()
+        if p != root and root not in p.parents:
+            raise WorkspaceError(f"Path escapes the repository: {rel}")
+        if ".git" in p.relative_to(root).parts:
+            raise WorkspaceError("The .git directory is off limits")
+        return p
+
+    def iter_files(self, pattern: str = "*"):
+        root = self.root.resolve()
+        for p in sorted(root.rglob("*")):
+            rel = p.relative_to(root)
+            if any(part in IGNORED_DIRS for part in rel.parts) or not p.is_file():
+                continue
+            if fnmatch.fnmatch(str(rel), pattern) or fnmatch.fnmatch(p.name, pattern):
+                yield rel
+
+    # -- commands ----------------------------------------------------------------------
+    def sh(self, cmd: str, timeout: int = 900) -> TestReport:
+        try:
+            proc = subprocess.run(cmd, shell=True, check=False, cwd=self.root, capture_output=True,
+                                  text=True, timeout=timeout)
+            out, code = proc.stdout + proc.stderr, proc.returncode
+        except subprocess.TimeoutExpired as e:
+            out = f"{e.stdout or ''}{e.stderr or ''}\nTimed out after {timeout}s"
+            code = 124
+        return TestReport(command=cmd, passed=code == 0, exit_code=code, output=out[-OUTPUT_TAIL:])
+
+    def git(self, *args: str) -> str:
+        proc = subprocess.run(["git", *args], check=False, cwd=self.root, capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise WorkspaceError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
+        return proc.stdout
+
+    # -- git workflow ------------------------------------------------------------------
+    @classmethod
+    def prepare(cls, repo: str, base_branch: str, branch: str, *, workdir: str | None,
+                token: str | None, base_dir: str = ".agent-work") -> Workspace:
+        """Get a clean checkout on ``branch`` created from the latest ``base_branch``."""
+        if workdir:
+            ws = cls(Path(workdir))
+        else:
+            target = Path(base_dir) / repo.replace("/", "__")
+            if not (target / ".git").exists():
+                auth = f"x-access-token:{token}@" if token else ""
+                target.parent.mkdir(parents=True, exist_ok=True)
+                subprocess.run(["git", "clone", f"https://{auth}github.com/{repo}.git", str(target)],
+                               check=True, capture_output=True)
+            ws = cls(target)
+        ws.git("fetch", "origin", base_branch)
+        ws.git("checkout", "-B", branch, f"origin/{base_branch}")
+        ws.ensure_identity()
+        ws.exclude(".agent-work/")
+        return ws
+
+    def ensure_identity(self) -> None:
+        for key, value in (("user.name", "agent-pipeline[bot]"),
+                           ("user.email", "agent-pipeline@users.noreply.github.com")):
+            try:
+                self.git("config", key)
+            except WorkspaceError:
+                self.git("config", key, value)
+
+    def exclude(self, pattern: str) -> None:
+        """Keep pipeline files (checkpoints, clones) out of commits."""
+        exclude = self.root / ".git" / "info" / "exclude"
+        exclude.parent.mkdir(parents=True, exist_ok=True)
+        current = exclude.read_text() if exclude.exists() else ""
+        if pattern not in current.splitlines():
+            exclude.write_text(current + ("" if current.endswith("\n") or not current else "\n")
+                               + pattern + "\n")
+
+    def commit_all(self, message: str) -> bool:
+        self.git("add", "-A")
+        if not self.git("status", "--porcelain").strip():
+            return False
+        self.git("commit", "-m", message)
+        return True
+
+    def merge_base(self, base_branch: str) -> str:
+        """Merge the latest base branch. Returns git's output; conflicts are left in the tree."""
+        self.git("fetch", "origin", base_branch)
+        proc = subprocess.run(["git", "merge", "--no-edit", f"origin/{base_branch}"],
+                              check=False, cwd=self.root, capture_output=True, text=True)
+        return proc.stdout + proc.stderr
+
+    def diff(self, base_branch: str) -> str:
+        try:
+            return self.git("diff", f"origin/{base_branch}...HEAD")
+        except WorkspaceError:
+            return self.git("diff", "HEAD")
+
+    def push(self, branch: str) -> None:
+        self.git("push", "--force-with-lease", "-u", "origin", branch)

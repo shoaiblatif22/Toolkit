@@ -1,0 +1,69 @@
+"""Pipeline configuration, loaded from a YAML file in the target repo."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+
+import yaml
+from pydantic import BaseModel, Field
+
+
+class ProviderConfig(BaseModel):
+    """A named model provider. Used for self-hosted or custom OpenAI-compatible endpoints."""
+
+    type: Literal["openai-compatible"] = "openai-compatible"
+    base_url: str
+    api_key_env: str | None = None
+
+
+class ModelsConfig(BaseModel):
+    """One model string per agent.
+
+    A value is either a Pydantic AI model string such as ``openai:gpt-5-mini`` or
+    ``anthropic:claude-sonnet-5-5``, or ``<provider name>:<model>`` where the provider is
+    declared under ``providers``.
+    """
+
+    ticket: str = "anthropic:claude-haiku-5-5"
+    coding: str = "anthropic:claude-sonnet-5-5"
+    integration: str = "anthropic:claude-sonnet-5-5"
+    validation: str = "anthropic:claude-opus-5-5"
+
+
+class CommandsConfig(BaseModel):
+    setup: str | None = None
+    unit_tests: str
+    integration_tests: str | None = None
+    lint: str | None = None
+    timeout_seconds: int = 900
+
+
+class LimitsConfig(BaseModel):
+    unit: int = 3
+    integration: int = 3
+    validation: int = 2
+
+
+class PipelineConfig(BaseModel):
+    repo: str = Field(description="owner/name of the repo the pipeline works on")
+    base_branch: str = "main"
+    workdir: str | None = Field(
+        default=None,
+        description="Existing checkout to work in. If unset, the repo is cloned under .agent-work/.",
+    )
+    models: ModelsConfig = ModelsConfig()
+    providers: dict[str, ProviderConfig] = {}
+    commands: CommandsConfig
+    limits: LimitsConfig = LimitsConfig()
+    checkpoint_db: str = ".agent-work/checkpoints.sqlite"
+
+
+def load_config(path: str | os.PathLike[str] = "pipeline.yaml") -> PipelineConfig:
+    data = yaml.safe_load(Path(path).read_text()) or {}
+    # Allow the repo to be supplied by the CI environment.
+    data.setdefault("repo", os.environ.get("GITHUB_REPOSITORY"))
+    if os.environ.get("PIPELINE_WORKDIR"):
+        data.setdefault("workdir", os.environ["PIPELINE_WORKDIR"])
+    return PipelineConfig.model_validate(data)

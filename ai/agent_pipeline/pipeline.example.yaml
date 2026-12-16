@@ -1,0 +1,31 @@
+# Copy to pipeline.yaml in the repo the agents should work on.
+repo: shoaiblatif22/some-app        # defaults to $GITHUB_REPOSITORY in Actions
+base_branch: main
+
+# One model per agent. Any Pydantic AI model string works (openai:, anthropic:, google-gla:,
+# groq:, mistral:, bedrock:, ...), or <name>:<model> for a provider declared below.
+models:
+  ticket: openai:gpt-5-mini
+  coding: anthropic:claude-sonnet-5-5
+  integration: anthropic:claude-sonnet-5-5
+  validation: anthropic:claude-opus-5-5
+
+# Self-hosted or custom OpenAI-compatible servers (vLLM, Ollama, LM Studio, TGI, ...).
+providers:
+  selfhosted:
+    type: openai-compatible
+    base_url: http://localhost:11434/v1
+    api_key_env: SELFHOSTED_LLM_KEY   # optional
+
+commands:
+  setup: pip install -e ".[dev]"
+  unit_tests: pytest tests/unit -q
+  integration_tests: pytest tests/integration -q
+  lint: ruff check .
+  timeout_seconds: 900
+
+# How many times each loop may retry before the issue is labelled agent:blocked.
+limits:
+  unit: 3
+  integration: 3
+  validation: 2
