@@ -111,7 +111,11 @@ def delete_file(ctx: RunContext[AgentDeps], path: str) -> str:
 def _run(ctx: RunContext[AgentDeps], cmd: str | None, what: str) -> str:
     if not cmd:
         return f"No {what} command is configured."
-    report = ctx.deps.workspace.sh(cmd, timeout=ctx.deps.config.commands.timeout_seconds)
+    commands = ctx.deps.config.commands
+    setup = ctx.deps.workspace.sync_dependencies(commands.setup, commands.timeout_seconds)
+    if setup and not setup.passed:
+        return f"Installing dependencies FAILED (`{setup.command}`)\n{setup.output}"
+    report = ctx.deps.workspace.sh(cmd, timeout=commands.timeout_seconds)
     status = "PASSED" if report.passed else f"FAILED (exit {report.exit_code})"
     return f"{what} {status}\n{report.output}"
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,13 @@ from .models import TestReport
 OUTPUT_TAIL = 8000
 IGNORED_DIRS = {".git", ".venv", "venv", "node_modules", "__pycache__", ".agent-work",
                 ".pytest_cache", ".mypy_cache", ".ruff_cache", "dist", "build"}
+
+
+# Files whose change means dependencies must be installed again.
+DEPENDENCY_FILES = ("pyproject.toml", "setup.py", "setup.cfg", "requirements*.txt", "uv.lock",
+                    "poetry.lock", "Pipfile", "Pipfile.lock", "package.json", "package-lock.json",
+                    "yarn.lock", "pnpm-lock.yaml", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock",
+                    "Gemfile", "Gemfile.lock")
 
 
 class WorkspaceError(RuntimeError):
@@ -58,6 +66,33 @@ class Workspace:
         if proc.returncode != 0:
             raise WorkspaceError(f"git {' '.join(args)} failed: {proc.stderr.strip()}")
         return proc.stdout
+
+    def dependency_fingerprint(self) -> str:
+        digest = hashlib.sha256()
+        for rel in self.iter_files():
+            if any(fnmatch.fnmatch(rel.name, pat) for pat in DEPENDENCY_FILES):
+                digest.update(str(rel).encode())
+                digest.update((self.root / rel).read_bytes())
+        return digest.hexdigest()
+
+    def sync_dependencies(self, setup_cmd: str | None, timeout: int = 900,
+                          force: bool = False) -> TestReport | None:
+        """Run the setup command if dependency files changed since it last ran.
+
+        Agents add packages while they work, so tests must not run against the
+        environment installed before coding started. Returns the setup report when it
+        ran, otherwise None.
+        """
+        if not setup_cmd:
+            return None
+        marker = self.root / ".git" / "agent-pipeline-deps"
+        current = self.dependency_fingerprint()
+        if not force and marker.exists() and marker.read_text() == current:
+            return None
+        report = self.sh(setup_cmd, timeout=timeout)
+        if report.passed:
+            marker.write_text(current)
+        return report
 
     # -- git workflow ------------------------------------------------------------------
     @classmethod

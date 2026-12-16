@@ -114,8 +114,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
         branch = f"agent/issue-{state['issue_number']}-{_slug(state['story']['title'])}"
         ws = Workspace.prepare(cfg.repo, cfg.base_branch, branch, workdir=cfg.workdir,
                                token=rt.github.token)
-        if cfg.commands.setup:
-            ws.sh(cfg.commands.setup, timeout=cfg.commands.timeout_seconds)
+        ws.sync_dependencies(cfg.commands.setup, cfg.commands.timeout_seconds, force=True)
         rt._workspace = ws
         return {"branch": branch, "workdir": str(ws.root)}
 
@@ -136,7 +135,9 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     def run_unit_tests(state: PipelineState) -> PipelineState:
         ws = rt.workspace(state)
-        unit = ws.sh(cfg.commands.unit_tests, timeout=cfg.commands.timeout_seconds)
+        setup = ws.sync_dependencies(cfg.commands.setup, cfg.commands.timeout_seconds)
+        unit = (setup if setup and not setup.passed
+                else ws.sh(cfg.commands.unit_tests, timeout=cfg.commands.timeout_seconds))
         # Keep the unit test result separate from lint so it reaches the validator as is.
         update: PipelineState = {"unit_report": unit.model_dump(), "lint_report": {}}
         failed = None if unit.passed else unit
@@ -172,9 +173,11 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     def run_integration_tests(state: PipelineState) -> PipelineState:
         ws = rt.workspace(state)
-        reports = [ws.sh(c, timeout=cfg.commands.timeout_seconds)
-                   for c in (cfg.commands.integration_tests, cfg.commands.unit_tests,
-                             cfg.commands.lint) if c]
+        setup = ws.sync_dependencies(cfg.commands.setup, cfg.commands.timeout_seconds)
+        reports = [setup] if setup and not setup.passed else [
+            ws.sh(c, timeout=cfg.commands.timeout_seconds)
+            for c in (cfg.commands.integration_tests, cfg.commands.unit_tests,
+                      cfg.commands.lint) if c]
         failed = next((r for r in reports if not r.passed), None)
         report = failed or reports[0]
         update: PipelineState = {"integration_report": report.model_dump()}
@@ -263,12 +266,33 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             return "open_pr"
         return "coding" if state["attempts"].get("validation", 0) < limits.validation else "escalate"
 
+    def logged(name: str, fn):
+        """Log each stage so progress shows live in the CI log."""
+
+        def run(state: PipelineState) -> PipelineState:
+            n = state.get("issue_number")
+            log.info("#%s %s: started (attempts %s)", n, name, state.get("attempts") or {})
+            out = fn(state)
+            for key in ("unit_report", "integration_report"):
+                if out.get(key):
+                    log.info("#%s %s: `%s` %s", n, name, out[key]["command"],
+                             "passed" if out[key]["passed"] else "FAILED")
+            if out.get("feedback"):
+                log.info("#%s %s: %d problem(s) for the next attempt", n, name,
+                         len(out["feedback"]))
+            if out.get("status") and out["status"] != "running":
+                log.info("#%s %s: status %s %s", n, name, out["status"], out.get("pr_url", ""))
+            log.info("#%s %s: done", n, name)
+            return out
+
+        return run
+
     g = StateGraph(PipelineState)
     for name, fn in [("fetch_issue", fetch_issue), ("setup_branch", setup_branch),
                      ("coding", coding), ("run_unit_tests", run_unit_tests),
                      ("integration", integration), ("run_integration_tests", run_integration_tests),
                      ("validation", validation), ("open_pr", open_pr), ("escalate", escalate)]:
-        g.add_node(name, fn)
+        g.add_node(name, logged(name, fn))
     g.add_edge(START, "fetch_issue")
     g.add_conditional_edges("fetch_issue", after_fetch, ["setup_branch", "escalate"])
     g.add_edge("setup_branch", "coding")
