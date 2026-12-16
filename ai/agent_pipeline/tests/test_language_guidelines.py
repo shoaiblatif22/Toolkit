@@ -1,4 +1,4 @@
-"""Language guidelines reach the coding agents' instructions."""
+"""Language guidelines reach the coding and validation agents' instructions."""
 
 from pathlib import Path
 
@@ -6,7 +6,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent_pipeline.agents.code_agents import coding_agent, integration_agent, validation_agent
+from agent_pipeline.agents.code_agents import coding_agent, validation_agent
 from agent_pipeline.config import CommandsConfig, PipelineConfig
 from agent_pipeline.prompts import available_languages, detect_language, language_guide
 from agent_pipeline.tools import AgentDeps
@@ -14,7 +14,6 @@ from agent_pipeline.workspace import Workspace
 
 OUTPUTS = {
     "coding": {"summary": "s", "files_changed": [], "criteria_addressed": [], "tests_added": []},
-    "integration": {"summary": "s"},
     "validation": {"criteria": [], "summary": "s"},
 }
 
@@ -47,7 +46,7 @@ def test_detects_python_from_pyproject(tmp_path):
     assert detect_language(tmp_path) == "python"
 
 
-@pytest.mark.parametrize("agent", [coding_agent, integration_agent, validation_agent])
+@pytest.mark.parametrize("agent", [coding_agent, validation_agent])
 def test_python_repo_gets_python_guidelines(agent, tmp_path):
     (tmp_path / "pyproject.toml").write_text("")
     assert "## Python guidelines" in _instructions_seen(agent, tmp_path, None)

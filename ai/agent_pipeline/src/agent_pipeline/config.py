@@ -28,7 +28,6 @@ class ModelsConfig(BaseModel):
 
     ticket: str = "openai:gpt-6-luna"
     coding: str = "openai:gpt-6.2-sol"
-    integration: str = "openai:gpt-6.2-sol"
     validation: str = "openai:gpt-6.2-sol"
 
 
@@ -43,7 +42,6 @@ class ReasoningConfig(BaseModel):
     default: Effort | None = "low"
     ticket: Effort | None = None
     coding: Effort | None = "medium"
-    integration: Effort | None = None
     validation: Effort | None = None
 
     def for_agent(self, agent: str) -> Effort | None:
@@ -60,9 +58,8 @@ class CommandsConfig(BaseModel):
 
 
 class LimitsConfig(BaseModel):
-    unit: int = 3
-    integration: int = 3
-    validation: int = 2
+    tests: int = Field(default=3, description="Coding attempts allowed when the test or lint run fails")
+    validation: int = Field(default=2, description="Coding attempts allowed when validation fails")
 
 
 class PipelineConfig(BaseModel):

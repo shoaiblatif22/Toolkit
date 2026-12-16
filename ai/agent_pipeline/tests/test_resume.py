@@ -41,7 +41,7 @@ def test_crash_resumes_at_the_failed_stage(github, git_repo, tmp_path):
 
     calls: list[str] = []
     rt = _runtime(github, git_repo, coding=_counting(_coding_model(), calls, "coding"),
-                  validation=_validation(), integration=FunctionModel(boom))
+                  validation=FunctionModel(boom))
     with pytest.raises(RuntimeError):
         run_issue(rt, 7, checkpointer=_checkpointer(db))
     assert calls == ["coding"]

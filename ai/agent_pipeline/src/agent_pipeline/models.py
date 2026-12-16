@@ -70,19 +70,6 @@ class CodeChange(BaseModel):
         default_factory=list, description="Acceptance criteria this change implements"
     )
     tests_added: list[str] = Field(default_factory=list)
-
-
-class IntegrationResult(BaseModel):
-    """Integration test agent output."""
-
-    summary: str
-    tests_added: list[str] = Field(default_factory=list)
-    conflicts_resolved: list[str] = Field(default_factory=list)
-    feedback_for_coding: list[str] = Field(
-        default_factory=list,
-        description="Blocking only: the feature misses or breaks a requirement or acceptance "
-                    "criterion in the story, or the integration tests cannot pass because of it",
-    )
     observations: list[str] = Field(
         default_factory=list,
         description="Non-blocking notes for the human reviewer: edge cases, hardening ideas, "
