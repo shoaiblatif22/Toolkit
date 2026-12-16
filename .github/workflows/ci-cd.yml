@@ -1,0 +1,180 @@
+# Reusable CI/CD pipeline: build -> test -> docker-build -> docker-push.
+# Documentation and an example caller: ci-cd-templates/README.md.
+# GitHub only runs reusable workflows from .github/workflows, so the template itself lives here.
+#
+# Every input has a default; a calling repo overrides only what it needs with `with:`.
+# docker-push runs only on a push to `push-branch` and waits in the `push-environment`
+# environment, so a person must click "Approve and deploy" before anything reaches the registry.
+name: ci-cd-template
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.13"
+      install-command:
+        description: Installs the project and its dev dependencies
+        type: string
+        default: pip install -e ".[dev]"
+      lint-command:
+        description: Static checks run in the build stage. Empty skips them.
+        type: string
+        default: ruff check .
+      build-command:
+        description: Builds the project. Empty skips it.
+        type: string
+        default: python -m pip wheel --no-deps --wheel-dir dist .
+      test-command:
+        description: Test command; multiple lines run in order and stop at the first failure
+        type: string
+        default: pytest -q
+      test-env:
+        description: Extra environment for the test stage, one KEY=VALUE per line
+        type: string
+        default: ""
+      postgres-image:
+        description: Starts this PostgreSQL image on localhost:5432 for the tests. Empty skips it.
+        type: string
+        default: ""
+      postgres-db:
+        type: string
+        default: app
+      postgres-password:
+        description: Password for the throwaway test database's postgres user
+        type: string
+        default: postgres
+      docker-context:
+        type: string
+        default: "."
+      dockerfile:
+        type: string
+        default: Dockerfile
+      registry:
+        type: string
+        default: ghcr.io
+      image-name:
+        description: Image name without registry or tag. Defaults to owner/repo.
+        type: string
+        default: ""
+      push-branch:
+        description: Only pushes to this branch can push an image
+        type: string
+        default: main
+      push-environment:
+        description: Environment that holds the manual approval for docker-push
+        type: string
+        default: registry
+    secrets:
+      registry-username:
+        description: Registry login. Defaults to the workflow actor (works for ghcr.io).
+        required: false
+      registry-password:
+        description: Registry password or token. Defaults to GITHUB_TOKEN (works for ghcr.io).
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install
+        run: ${{ inputs.install-command }}
+      - name: Lint
+        if: inputs.lint-command != ''
+        run: ${{ inputs.lint-command }}
+      - name: Build
+        if: inputs.build-command != ''
+        run: ${{ inputs.build-command }}
+
+  test:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Start PostgreSQL
+        if: inputs.postgres-image != ''
+        env:
+          IMAGE: ${{ inputs.postgres-image }}
+          DB: ${{ inputs.postgres-db }}
+          PASSWORD: ${{ inputs.postgres-password }}
+        run: |
+          docker run -d --name postgres -p 5432:5432 \
+            -e POSTGRES_DB="$DB" -e POSTGRES_PASSWORD="$PASSWORD" "$IMAGE"
+          for _ in $(seq 60); do
+            docker exec postgres pg_isready -h 127.0.0.1 -U postgres -d "$DB" && exit 0
+            sleep 2
+          done
+          docker logs postgres
+          exit 1
+      - name: Set test environment
+        if: inputs.test-env != ''
+        env:
+          TEST_ENV: ${{ inputs.test-env }}
+        run: printf '%s\n' "$TEST_ENV" >> "$GITHUB_ENV"
+      - name: Install
+        run: ${{ inputs.install-command }}
+      - name: Test
+        shell: bash -eo pipefail {0}
+        run: ${{ inputs.test-command }}
+
+  docker-build:
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.name.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image name
+        id: name
+        env:
+          NAME: ${{ inputs.image-name || github.repository }}
+        run: echo "image=${{ inputs.registry }}/${NAME,,}" >> "$GITHUB_OUTPUT"
+      - name: Build image
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          docker build -f "${{ inputs.dockerfile }}" -t "$IMAGE:${{ github.sha }}" "${{ inputs.docker-context }}"
+          docker save "$IMAGE:${{ github.sha }}" | gzip > image.tar.gz
+      # The push job reuses this exact image instead of building again.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: docker-image
+          path: image.tar.gz
+          retention-days: 7
+
+  docker-push:
+    needs: docker-build
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.push-branch)
+    runs-on: ubuntu-latest
+    # Give this environment required reviewers so the push waits for a manual approval.
+    environment: ${{ inputs.push-environment }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: docker-image
+      - name: Log in to the registry
+        env:
+          USERNAME: ${{ secrets.registry-username || github.actor }}
+          PASSWORD: ${{ secrets.registry-password || github.token }}
+        run: echo "$PASSWORD" | docker login "${{ inputs.registry }}" -u "$USERNAME" --password-stdin
+      - name: Push image
+        env:
+          IMAGE: ${{ needs.docker-build.outputs.image }}
+        run: |
+          gunzip -c image.tar.gz | docker load
+          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
+          docker push "$IMAGE:${{ github.sha }}"
+          docker push "$IMAGE:latest"

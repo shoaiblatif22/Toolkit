@@ -1,0 +1,22 @@
+# Copy to .github/workflows/ci-cd.yml in your repo. Pass only the values that differ from
+# the template defaults (see ci-cd-templates/README.md in Toolkit).
+name: ci-cd
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write   # lets the docker-push stage publish to ghcr.io
+
+jobs:
+  pipeline:
+    uses: shoaiblatif22/Toolkit/.github/workflows/ci-cd.yml@main
+    with:
+      test-command: pytest -q
+      # postgres-image: postgres:18
+    # secrets:   # only for a registry other than ghcr.io
+    #   registry-username: ${{ secrets.REGISTRY_USERNAME }}
+    #   registry-password: ${{ secrets.REGISTRY_PASSWORD }}

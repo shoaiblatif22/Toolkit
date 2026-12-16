@@ -1,1 +1,8 @@
 # Toolkit
+
+Reusable building blocks for other repos.
+
+- [`ai/agent_pipeline`](ai/agent_pipeline/README.md): agents that turn GitHub story issues
+  into pull requests.
+- [`ci-cd-templates`](ci-cd-templates/README.md): a reusable CI/CD pipeline (build, test,
+  docker build, manually approved docker push).
