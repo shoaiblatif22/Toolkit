@@ -18,13 +18,13 @@ CRITERIA = [
 
 
 def _runtime(github, repo, *, coding, validation, unit="test -f basket.py", lint=None,
-             setup=None):
+             setup=None, integration=None):
     cfg = PipelineConfig(
         repo="acme/app", workdir=str(repo),
         commands=CommandsConfig(unit_tests=unit, integration_tests="true", lint=lint, setup=setup),
         limits=LimitsConfig(unit=2, integration=2, validation=2),
     )
-    integration = TestModel(call_tools=[], custom_output_args={"summary": "wired in"})
+    integration = integration or TestModel(call_tools=[], custom_output_args={"summary": "wired in"})
     return Runtime(config=cfg, github=github,
                    models={"coding": coding, "integration": integration, "validation": validation})
 
@@ -134,6 +134,20 @@ def test_observations_do_not_block(github, git_repo):
     state = run_issue(rt, 7, checkpointer=InMemorySaver())
     assert state["status"] == "pr_open"
     assert "Validator notes (non-blocking)" in github.prs[0]["body"]
+
+
+def test_integration_observations_do_not_block(github, git_repo):
+    _issue(github)
+    integration = TestModel(call_tools=[], custom_output_args={
+        "summary": "wired in", "observations": ["Names with NUL bytes reach the database"]})
+    rt = _runtime(github, git_repo, coding=_coding_model(), validation=_validation(),
+                  integration=integration)
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "pr_open"
+    assert (state.get("attempts") or {}).get("integration", 0) <= 1
+    body = github.prs[0]["body"]
+    assert "## Integration notes (non-blocking)" in body
+    assert "NUL bytes" in body
 
 
 def test_dependencies_reinstalled_when_agent_changes_them(github, git_repo):

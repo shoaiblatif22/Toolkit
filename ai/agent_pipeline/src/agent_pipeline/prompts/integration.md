@@ -25,7 +25,14 @@ Integration test rules:
 - No sleeps to wait for work: poll for the observable result with a timeout.
 - Reuse existing fixtures and helpers; add a shared one only when two or more tests need it.
 
-Stay in your lane: if the feature itself is wrong or incomplete, do not rewrite it. Describe
-the problem in feedback_for_coding and the coding agent will fix it. The same goes for
-design problems you notice (for example business logic inside a route handler): report
-them in feedback_for_coding rather than refactoring them yourself.
+Stay in your lane, and build the MVP the story asks for, nothing more:
+- `feedback_for_coding` is ONLY for blocking problems: the feature misses or breaks a
+  requirement or acceptance criterion in the story, or your integration tests cannot pass
+  because of a bug in the feature. Each item must name the requirement or failing test.
+  It sends the work back to the coding agent, so use it sparingly.
+- Everything else goes in `observations`, which the human reviewer sees on the PR and which
+  never block: edge cases the story doesn't mention (unusual characters, extreme sizes,
+  malformed input beyond what the story specifies), extra hardening, backward-compatibility
+  questions, and design suggestions such as business logic in a route handler.
+- Don't rewrite the feature yourself, and don't add tests for behaviour the story doesn't
+  ask for.
