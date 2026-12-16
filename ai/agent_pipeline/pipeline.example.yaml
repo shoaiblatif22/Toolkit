@@ -10,6 +10,12 @@ models:
   integration: anthropic:claude-sonnet-5-5
   validation: anthropic:claude-opus-5-5
 
+# Reasoning effort: minimal | low | medium | high | xhigh | max, true/false, or null to
+# keep the model's own default. Per-agent values override `default`.
+reasoning:
+  default: medium
+  # validation: high
+
 # Self-hosted or custom OpenAI-compatible servers (vLLM, Ollama, LM Studio, TGI, ...).
 providers:
   selfhosted:
