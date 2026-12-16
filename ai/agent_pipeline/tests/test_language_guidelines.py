@@ -33,7 +33,10 @@ def _instructions_seen(agent, root: Path, language: str | None) -> str:
 
 def test_python_guide_is_available():
     assert "python" in available_languages()
-    assert "Design patterns" in language_guide("python")
+    guide = language_guide("python")
+    assert "Design patterns" in guide
+    for part in ("__main__.py", "controller.py", "service.py", "repository.py", "config.py"):
+        assert part in guide
     assert language_guide("cobol") == ""
 
 

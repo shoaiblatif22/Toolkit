@@ -3,6 +3,28 @@
 This repository is Python. Follow its existing conventions first; where it has none, use
 these.
 
+Project layout (required):
+Each package or feature module is split into these files, and each file keeps to its role:
+- `__main__.py`: the entry point (`python -m <package>`). It only loads config, wires the
+  objects together (repository into service, service into controller) and starts the app.
+  No business logic.
+- `controller.py`: the API endpoints (routes, request and response models). A controller
+  parses and validates the request, calls one service method, and maps the result or the
+  service's exceptions to a response. No business logic and no database access.
+- `service.py`: the business logic. Services enforce the rules and orchestrate the use
+  case. They depend on repository interfaces passed in through the constructor and never
+  import the web framework, HTTP types or SQL.
+- `repository.py` (or a `repository/` package when there are several): all database access.
+  Repositories take and return domain objects, hide queries and ORM details, and hold no
+  business rules.
+- `config.py`: settings, read from the environment once (for example with
+  `pydantic-settings`) into a typed object that is passed in, not read from globals.
+Dependencies point one way only: controller -> service -> repository, and all of them may
+use config and the domain models. Never call a repository from a controller or a controller
+from a service. Put new code in the file that matches its role, creating the file if the
+module doesn't have it yet. Test services with fake repositories, and controllers with a
+fake service.
+
 Style and idioms:
 - PEP 8 naming: `snake_case` functions and variables, `PascalCase` classes,
   `UPPER_CASE` constants, a leading underscore for module-private names.
