@@ -1,0 +1,64 @@
+## Python guidelines
+
+This repository is Python. Follow its existing conventions first; where it has none, use
+these.
+
+Style and idioms:
+- PEP 8 naming: `snake_case` functions and variables, `PascalCase` classes,
+  `UPPER_CASE` constants, a leading underscore for module-private names.
+- Type-hint every function signature and public attribute with modern syntax
+  (`list[str]`, `X | None`). Prefer precise types over `Any`; use `Protocol` for
+  structural interfaces and `TypedDict` or a model for structured dicts.
+- Use comprehensions, `enumerate`, `zip`, unpacking and `any`/`all` instead of index
+  loops. Use `pathlib` for paths and f-strings for formatting.
+- Manage resources with `with` (files, locks, connections, transactions).
+- Never use a mutable default argument; default to `None` or use
+  `dataclasses.field(default_factory=...)`.
+- Use `logging` with a module-level `logger = logging.getLogger(__name__)`, never
+  `print`, in application code.
+- Import at module top, absolute imports, no wildcard imports, no import-time side effects.
+
+Object-oriented design:
+- Model domain concepts as small classes with behaviour, not dicts passed around. Use
+  `@dataclass(frozen=True, slots=True)` for value objects, or the repository's existing
+  model library (for example Pydantic) at boundaries that parse external input.
+- Keep invariants inside the class: validate in the constructor or `__post_init__`, and
+  expose methods that keep the object valid instead of letting callers mutate fields.
+- Prefer composition over inheritance. Inherit only for a true "is-a" relationship; keep
+  hierarchies shallow. Define seams with `typing.Protocol` (or `abc.ABC` when shared
+  behaviour is needed) and inject the implementation through the constructor.
+- Follow SOLID: single responsibility per class, open to extension through new
+  implementations rather than `if type == ...` chains, substitutable subclasses, narrow
+  interfaces, and dependencies on abstractions.
+- Use `@property` for computed attributes, `@classmethod` for alternative constructors,
+  and `@staticmethod` sparingly (a module function is often clearer).
+- Use `enum.Enum` (or `StrEnum`) for fixed sets of values instead of bare strings.
+
+Design patterns, when the problem calls for them (don't add a pattern for its own sake):
+- Repository: hide persistence behind an interface the domain depends on.
+- Service layer: one place for a use case's orchestration, called by routes, CLIs and
+  consumers alike.
+- Strategy: interchangeable algorithms behind one Protocol, chosen by configuration.
+- Factory or classmethod constructors: build objects with non-trivial setup.
+- Adapter: wrap third-party clients so the rest of the code depends on your interface.
+- Dependency injection: pass collaborators in (constructor or the framework's DI, such as
+  FastAPI `Depends`); don't instantiate them deep inside business code.
+- Unit of work / transaction boundary: commit or roll back in one place, not in every
+  repository method.
+
+Errors:
+- Define specific exception classes per module (subclassing a module base error) and raise
+  them with a useful message. Translate them to HTTP or CLI errors at the edge.
+- Catch the narrowest exception you can handle. Never use bare `except:` or
+  `except Exception: pass`. Re-raise with `raise ... from err` to keep the cause.
+
+Testing with pytest:
+- Plain `assert`, one behaviour per test, names like
+  `test_<unit>_<condition>_<expected_result>`.
+- Arrange, act, assert, with a blank line between each.
+- Use fixtures for setup and `@pytest.mark.parametrize` for input variations instead of
+  loops or copy-pasted tests.
+- Unit tests never touch the network, real databases or the real clock: inject fakes
+  through the seams above. Prefer a small fake class over deep `unittest.mock` chains, and
+  `monkeypatch` over global patching.
+- Use `pytest.raises(SomeError, match=...)` for error paths.

@@ -51,6 +51,18 @@ Labels drive the queue (`agent-pipeline labels` creates them):
 The next story is the oldest open `story` + `agent:ready` issue (`priority:high` first) whose
 `Depends on` issues are all closed. Only one story is built at a time.
 
+## Coding standards
+
+Every coding, integration and validation run gets general clean-code rules (in
+`prompts/coding.md` and `prompts/integration.md`). On top of those, a language guide from
+`prompts/languages/` is added for the repo's language. `python.md` covers typing and idioms,
+OOP and SOLID, when to use common design patterns (repository, service layer, strategy,
+adapter, dependency injection), error handling and pytest conventions. The language is
+detected from marker files such as `pyproject.toml`, or set with `language:` in
+`pipeline.yaml`. To add a language, add `prompts/languages/<name>.md` and its marker files in
+`prompts/__init__.py`. The validator reports code-quality problems as non-blocking notes on
+the PR.
+
 ## Setup in a target repo
 
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
