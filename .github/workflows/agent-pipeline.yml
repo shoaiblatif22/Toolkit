@@ -1,0 +1,105 @@
+# Reusable workflow: runs the issue-to-code agent pipeline in the calling repository.
+# See ai/agent_pipeline/README.md and ai/agent_pipeline/examples/agent-pipeline-caller.yml.
+name: agent-pipeline
+
+on:
+  workflow_call:
+    inputs:
+      config:
+        description: Path to pipeline.yaml in the calling repo
+        type: string
+        default: pipeline.yaml
+      toolkit-ref:
+        description: Git ref of the Toolkit repo to install the pipeline from
+        type: string
+        default: main
+      python-version:
+        type: string
+        default: "3.12"
+    secrets:
+      TOOLKIT_TOKEN:
+        description: Read access to the private Toolkit repo
+        required: true
+      AGENT_GITHUB_TOKEN:
+        description: >-
+          Token for pushing branches and opening PRs. Use a GitHub App or fine-grained token so
+          the agent's PRs trigger your CI (PRs made with GITHUB_TOKEN do not).
+        required: false
+      OPENAI_API_KEY:
+        required: false
+      ANTHROPIC_API_KEY:
+        required: false
+      GEMINI_API_KEY:
+        required: false
+      SELFHOSTED_LLM_KEY:
+        required: false
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  # A story was opened or edited: the ticket agent checks it.
+  triage:
+    if: >-
+      github.event_name == 'issues' &&
+      contains(github.event.issue.labels.*.name, 'story') &&
+      !contains(github.event.issue.labels.*.name, 'agent:in-progress') &&
+      !contains(github.event.issue.labels.*.name, 'agent:pr-open') &&
+      (github.event.action != 'labeled' || github.event.label.name == 'agent:triage')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install agent pipeline
+        run: pip install "git+https://x-access-token:${{ secrets.TOOLKIT_TOKEN }}@github.com/shoaiblatif22/Toolkit@${{ inputs.toolkit-ref }}#subdirectory=ai/agent_pipeline"
+      - name: Check story
+        env:
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN || github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SELFHOSTED_LLM_KEY: ${{ secrets.SELFHOSTED_LLM_KEY }}
+        run: agent-pipeline --config "${{ inputs.config }}" check "${{ github.event.issue.number }}"
+
+  # Schedule, manual run, a story became ready, or a PR merged: build the next story.
+  build-next:
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.event.action == 'labeled' && github.event.label.name == 'agent:ready') ||
+      (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
+    runs-on: ubuntu-latest
+    # One story at a time across the whole repo.
+    concurrency:
+      group: agent-pipeline-build
+      cancel-in-progress: false
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.AGENT_GITHUB_TOKEN || github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install agent pipeline
+        run: pip install "git+https://x-access-token:${{ secrets.TOOLKIT_TOKEN }}@github.com/shoaiblatif22/Toolkit@${{ inputs.toolkit-ref }}#subdirectory=ai/agent_pipeline"
+      - name: Restore checkpoints
+        uses: actions/cache@v4
+        with:
+          path: .agent-work/checkpoints.sqlite
+          key: agent-checkpoints-${{ github.run_id }}
+          restore-keys: agent-checkpoints-
+      - name: Build next story
+        env:
+          AGENT_GITHUB_TOKEN: ${{ secrets.AGENT_GITHUB_TOKEN || github.token }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          SELFHOSTED_LLM_KEY: ${{ secrets.SELFHOSTED_LLM_KEY }}
+          PIPELINE_WORKDIR: ${{ github.workspace }}
+        run: agent-pipeline --config "${{ inputs.config }}" next
