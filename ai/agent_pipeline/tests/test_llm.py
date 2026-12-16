@@ -52,7 +52,7 @@ def test_reasoning_reaches_the_openai_request(monkeypatch):
     from pydantic_ai import Agent
     from pydantic_ai.providers.openai import OpenAIProvider
 
-    import agent_pipeline.llm as llm
+    from agent_pipeline import llm
 
     sent = {}
 
