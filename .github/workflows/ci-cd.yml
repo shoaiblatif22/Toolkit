@@ -44,6 +44,19 @@ on:
         description: Password for the throwaway test database's postgres user
         type: string
         default: postgres
+      rabbitmq-image:
+        description: >-
+          Starts this RabbitMQ image as container `rabbitmq` on localhost:5672 for the tests.
+          Empty skips it.
+        type: string
+        default: ""
+      rabbitmq-user:
+        type: string
+        default: app
+      rabbitmq-password:
+        description: Password for the throwaway broker's user
+        type: string
+        default: app
       docker-context:
         type: string
         default: "."
@@ -115,6 +128,21 @@ jobs:
             sleep 2
           done
           docker logs postgres
+          exit 1
+      - name: Start RabbitMQ
+        if: inputs.rabbitmq-image != ''
+        env:
+          IMAGE: ${{ inputs.rabbitmq-image }}
+          USER: ${{ inputs.rabbitmq-user }}
+          PASSWORD: ${{ inputs.rabbitmq-password }}
+        run: |
+          docker run -d --name rabbitmq -p 5672:5672 \
+            -e RABBITMQ_DEFAULT_USER="$USER" -e RABBITMQ_DEFAULT_PASS="$PASSWORD" "$IMAGE"
+          for _ in $(seq 60); do
+            docker exec rabbitmq rabbitmq-diagnostics -q check_port_connectivity && exit 0
+            sleep 2
+          done
+          docker logs rabbitmq
           exit 1
       - name: Set test environment
         if: inputs.test-env != ''

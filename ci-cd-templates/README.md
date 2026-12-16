@@ -5,7 +5,7 @@ A reusable GitHub Actions pipeline that any repo can call. It runs four stages:
 | Stage | What it does | Runs on |
 | --- | --- | --- |
 | `build` | Installs the project, runs `lint-command`, then `build-command` | every push and PR |
-| `test` | Optionally starts PostgreSQL, then runs `test-command` | every push and PR |
+| `test` | Optionally starts PostgreSQL and RabbitMQ, then runs `test-command` | every push and PR |
 | `docker-build` | Builds the image from `dockerfile` and keeps it as an artifact | every push and PR |
 | `docker-push` | Pushes that same image as `:<sha>` and `:latest`, **after a manual approval** | pushes to `push-branch` only |
 
@@ -40,6 +40,8 @@ when you choose.
 | `postgres-image` | empty | e.g. `postgres:18`; starts it on `localhost:5432` |
 | `postgres-db` | `app` | |
 | `postgres-password` | `postgres` | Throwaway test database only |
+| `rabbitmq-image` | empty | e.g. `rabbitmq:4`; starts container `rabbitmq` on `localhost:5672` |
+| `rabbitmq-user` / `rabbitmq-password` | `app` / `app` | Throwaway broker only |
 | `docker-context` | `.` | |
 | `dockerfile` | `Dockerfile` | |
 | `registry` | `ghcr.io` | |
