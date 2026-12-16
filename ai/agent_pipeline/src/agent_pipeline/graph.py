@@ -41,6 +41,7 @@ class PipelineState(TypedDict, total=False):
     workdir: str
     changes: list[dict[str, Any]]
     unit_report: dict[str, Any]
+    lint_report: dict[str, Any]
     integration_report: dict[str, Any]
     integration_result: dict[str, Any]
     validation: dict[str, Any]
@@ -135,13 +136,18 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     def run_unit_tests(state: PipelineState) -> PipelineState:
         ws = rt.workspace(state)
-        report = ws.sh(cfg.commands.unit_tests, timeout=cfg.commands.timeout_seconds)
-        if report.passed and cfg.commands.lint:
-            report = ws.sh(cfg.commands.lint, timeout=cfg.commands.timeout_seconds)
-        update: PipelineState = {"unit_report": report.model_dump()}
-        if not report.passed:
+        unit = ws.sh(cfg.commands.unit_tests, timeout=cfg.commands.timeout_seconds)
+        # Keep the unit test result separate from lint so it reaches the validator as is.
+        update: PipelineState = {"unit_report": unit.model_dump(), "lint_report": {}}
+        failed = None if unit.passed else unit
+        if unit.passed and cfg.commands.lint:
+            lint = ws.sh(cfg.commands.lint, timeout=cfg.commands.timeout_seconds)
+            update["lint_report"] = lint.model_dump()
+            failed = None if lint.passed else lint
+        update["feedback"] = []
+        if failed:
             update["attempts"] = _bump(state, "unit")
-            update["feedback"] = [f"`{report.command}` failed:\n{report.output[-4000:]}"]
+            update["feedback"] = [f"`{failed.command}` failed:\n{failed.output[-4000:]}"]
         return update
 
     def integration(state: PipelineState) -> PipelineState:
@@ -183,6 +189,8 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             + "\n\n## Test evidence (real command output)\n"
             + _report_text("Unit tests", state.get("unit_report")) + "\n\n"
             + _report_text("Integration tests", state.get("integration_report"))
+            + ("\n\n" + _report_text("Lint", state["lint_report"])
+               if state.get("lint_report") else "")
         )
         report: ValidationReport = validation_agent.run_sync(
             prompt, model=rt.model("validation"), deps=deps(state), usage_limits=AGENT_USAGE
@@ -236,7 +244,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
         return "escalate" if state.get("status") == "needs_info" else "setup_branch"
 
     def after_unit(state: PipelineState) -> str:
-        if state["unit_report"]["passed"]:
+        if not state.get("feedback"):
             return "integration"
         return "coding" if state["attempts"].get("unit", 0) < limits.unit else "escalate"
 
@@ -288,6 +296,8 @@ def pr_body(state: PipelineState) -> str:
         for c in v["criteria"]:
             lines.append(f"| {c['criterion']} | {c['status']} | {c['evidence']} |")
         lines += ["", v["summary"]]
+        if v.get("observations"):
+            lines += ["", "## Validator notes (non-blocking)", *[f"- {o}" for o in v["observations"]]]
     lines += ["", "## Test evidence", "", _report_text("Unit tests", state.get("unit_report")), "",
               _report_text("Integration tests", state.get("integration_report")), "",
               "_Opened by the agent pipeline. It never merges: please review and approve._"]

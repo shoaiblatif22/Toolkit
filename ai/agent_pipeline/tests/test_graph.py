@@ -17,10 +17,10 @@ CRITERIA = [
 ]
 
 
-def _runtime(github, repo, *, coding, validation, unit="test -f basket.py"):
+def _runtime(github, repo, *, coding, validation, unit="test -f basket.py", lint=None):
     cfg = PipelineConfig(
         repo="acme/app", workdir=str(repo),
-        commands=CommandsConfig(unit_tests=unit, integration_tests="true"),
+        commands=CommandsConfig(unit_tests=unit, integration_tests="true", lint=lint),
         limits=LimitsConfig(unit=2, integration=2, validation=2),
     )
     integration = TestModel(call_tools=[], custom_output_args={"summary": "wired in"})
@@ -33,10 +33,21 @@ def _coding_model():
                     {"summary": "Add basket", "files": [{"path": "basket.py", "summary": "new"}]})
 
 
-def _validation(status="met"):
-    return TestModel(call_tools=[], custom_output_args={
-        "criteria": [{"criterion": c, "status": status, "evidence": "test_basket"} for c in CRITERIA],
-        "requirement_gaps": [], "summary": "ok"})
+def _validation(status="met", seen=None, **extra):
+    out = {"criteria": [{"criterion": c, "status": status, "evidence": "test_basket"}
+                        for c in CRITERIA],
+           "requirement_gaps": [], "summary": "ok", **extra}
+    if seen is None:
+        return TestModel(call_tools=[], custom_output_args=out)
+
+    from pydantic_ai.messages import ModelResponse, ToolCallPart
+    from pydantic_ai.models.function import FunctionModel
+
+    def fn(messages, info):
+        seen.append(messages[0].parts[-1].content)
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, out)])
+
+    return FunctionModel(fn)
 
 
 def _issue(github):
@@ -91,3 +102,34 @@ def test_unreadable_issue_needs_info(github, git_repo):
     state = run_issue(rt, 8, checkpointer=InMemorySaver())
     assert state["status"] == "needs_info"
     assert labels.NEEDS_INFO in github.label_names(8)
+
+
+def test_validator_sees_unit_results_separately_from_lint(github, git_repo):
+    _issue(github)
+    prompts = []
+    rt = _runtime(github, git_repo, coding=_coding_model(), lint="echo lint-ok",
+                  validation=_validation(seen=prompts))
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "pr_open"
+    assert state["unit_report"]["command"] == "test -f basket.py"
+    assert "Unit tests: PASSED (`test -f basket.py`)" in prompts[0]
+    assert "Lint: PASSED (`echo lint-ok`)" in prompts[0]
+
+
+def test_failing_lint_goes_back_to_coding(github, git_repo):
+    _issue(github)
+    rt = _runtime(github, git_repo, coding=_coding_model(), lint="echo bad-style && false",
+                  validation=_validation())
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "blocked"
+    assert state["attempts"]["unit"] == 2
+    assert "bad-style" in state["feedback"][0]
+
+
+def test_observations_do_not_block(github, git_repo):
+    _issue(github)
+    rt = _runtime(github, git_repo, coding=_coding_model(), validation=_validation(
+        observations=["Stock endpoint returns 404 for unknown SKUs, which the story left open"]))
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "pr_open"
+    assert "Validator notes (non-blocking)" in github.prs[0]["body"]
