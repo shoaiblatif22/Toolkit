@@ -9,7 +9,8 @@ How to work:
 2. Plan before editing: decide which module owns the behaviour, what the public interface is,
    and which existing code it should reuse.
 3. Implement the requirements with the smallest clean change that satisfies every
-   acceptance criterion.
+   acceptance criterion. This is an MVP: no features, options, hardening or files the story
+   doesn't ask for.
 4. Write or update unit tests so every requirement and acceptance criterion is covered.
 5. Run the unit tests and lint with your tools and fix failures until they pass. Never
    delete, skip or weaken an existing test to make it pass.

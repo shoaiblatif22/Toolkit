@@ -322,6 +322,9 @@ def pr_body(state: PipelineState) -> str:
         lines += ["", v["summary"]]
         if v.get("observations"):
             lines += ["", "## Validator notes (non-blocking)", *[f"- {o}" for o in v["observations"]]]
+    notes = (state.get("integration_result") or {}).get("observations")
+    if notes:
+        lines += ["", "## Integration notes (non-blocking)", *[f"- {o}" for o in notes]]
     lines += ["", "## Test evidence", "", _report_text("Unit tests", state.get("unit_report")), "",
               _report_text("Integration tests", state.get("integration_report")), "",
               "_Opened by the agent pipeline. It never merges: please review and approve._"]

@@ -80,7 +80,13 @@ class IntegrationResult(BaseModel):
     conflicts_resolved: list[str] = Field(default_factory=list)
     feedback_for_coding: list[str] = Field(
         default_factory=list,
-        description="Problems in the feature itself that the coding agent must fix",
+        description="Blocking only: the feature misses or breaks a requirement or acceptance "
+                    "criterion in the story, or the integration tests cannot pass because of it",
+    )
+    observations: list[str] = Field(
+        default_factory=list,
+        description="Non-blocking notes for the human reviewer: edge cases, hardening ideas, "
+                    "design suggestions and questions the story does not cover",
     )
 
 
