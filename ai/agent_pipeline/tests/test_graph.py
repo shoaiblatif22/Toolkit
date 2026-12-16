@@ -17,10 +17,11 @@ CRITERIA = [
 ]
 
 
-def _runtime(github, repo, *, coding, validation, unit="test -f basket.py", lint=None):
+def _runtime(github, repo, *, coding, validation, unit="test -f basket.py", lint=None,
+             setup=None):
     cfg = PipelineConfig(
         repo="acme/app", workdir=str(repo),
-        commands=CommandsConfig(unit_tests=unit, integration_tests="true", lint=lint),
+        commands=CommandsConfig(unit_tests=unit, integration_tests="true", lint=lint, setup=setup),
         limits=LimitsConfig(unit=2, integration=2, validation=2),
     )
     integration = TestModel(call_tools=[], custom_output_args={"summary": "wired in"})
@@ -133,3 +134,36 @@ def test_observations_do_not_block(github, git_repo):
     state = run_issue(rt, 7, checkpointer=InMemorySaver())
     assert state["status"] == "pr_open"
     assert "Validator notes (non-blocking)" in github.prs[0]["body"]
+
+
+def test_dependencies_reinstalled_when_agent_changes_them(github, git_repo):
+    """The coding agent adds a dependency; tests must run after setup runs again."""
+    _issue(github)
+    (git_repo / "pyproject.toml").write_text("[project]\nname='app'\ndependencies=[]\n")
+    subprocess.run(["git", "add", "-A"], cwd=git_repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "deps"], cwd=git_repo, check=True)
+    subprocess.run(["git", "push", "-q", "origin", "main"], cwd=git_repo, check=True)
+    coding = scripted(
+        [("write_file", {"path": "pyproject.toml",
+                         "content": "[project]\nname='app'\ndependencies=['import-linter']\n"}),
+         ("write_file", {"path": "basket.py", "content": "x = 1\n"})],
+        {"summary": "Add basket and a dependency"})
+    rt = _runtime(github, git_repo, coding=coding, validation=_validation(),
+                  setup="echo run >> .git/setup-runs",
+                  unit="test -f basket.py && test $(wc -l < .git/setup-runs) -eq 2")
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "pr_open", state.get("feedback")
+    # Once at branch setup, once more after the agent changed pyproject.toml, not again after.
+    assert (git_repo / ".git" / "setup-runs").read_text().count("run") == 2
+
+
+def test_progress_is_logged(github, git_repo, caplog):
+    import logging
+    caplog.set_level(logging.INFO, logger="agent_pipeline.graph")
+    _issue(github)
+    rt = _runtime(github, git_repo, coding=_coding_model(), validation=_validation())
+    run_issue(rt, 7, checkpointer=InMemorySaver())
+    text = caplog.text
+    assert "#7 coding: started" in text
+    assert "#7 run_unit_tests: `test -f basket.py` passed" in text
+    assert "#7 open_pr: status pr_open" in text

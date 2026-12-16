@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import subprocess
 import sys
 from pathlib import Path
@@ -102,6 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("ui", help="open the Streamlit ticket UI").set_defaults(fn=cmd_ui)
 
     args = p.parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
+                        stream=sys.stdout, force=True)
+    for noisy in ("httpx", "httpcore", "openai", "anthropic"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     return args.fn(args)
 
 
