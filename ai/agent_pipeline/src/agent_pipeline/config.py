@@ -75,6 +75,10 @@ class PipelineConfig(BaseModel):
     models: ModelsConfig = ModelsConfig()
     providers: dict[str, ProviderConfig] = {}
     reasoning: ReasoningConfig = ReasoningConfig()
+    story_labels: list[str] = Field(
+        default=["story"],
+        description="An issue with any of these labels (plus agent:ready) can be built",
+    )
     commands: CommandsConfig
     limits: LimitsConfig = LimitsConfig()
     checkpoint_db: str = ".agent-work/checkpoints.sqlite"

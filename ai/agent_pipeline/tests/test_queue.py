@@ -34,3 +34,12 @@ def test_claim_sets_single_state(github):
     github.add_issue(2, "next", "", READY)
     queue.claim(github, 2)
     assert github.label_names(2) == {labels.STORY, labels.IN_PROGRESS}
+
+
+def test_configurable_story_labels(github):
+    github.add_issue(6, "chore", "", ["type: chore", labels.READY])
+    github.add_issue(9, "story", "", ["type: story", labels.READY])
+    github.add_issue(4, "other", "", ["story", labels.READY])
+    labels_cfg = ["type: story", "type: chore"]
+    assert [i["number"] for i in queue.ordered_ready_issues(github, labels_cfg)] == [6, 9]
+    assert queue.next_issue(github, labels_cfg)["number"] == 6

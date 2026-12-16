@@ -36,6 +36,12 @@ GitHub enforces human review.
 Story, Requirements, User Interaction / Design / User Flow, Acceptance Criteria, Testing, plus
 optional Depends on and Out of scope.
 
+Existing backlogs work too: `##` or `###` headings, and aliases such as "User story",
+"Business acceptance criteria", "Technical notes", "Testing required", "Dependencies"
+("Blocked by #N") and "Definition of done". Only the story, acceptance criteria and testing
+sections are required. Set `story_labels` in `pipeline.yaml` (for example
+`["type: story", "type: chore"]`) to match your backlog's labels.
+
 Labels drive the queue (`agent-pipeline labels` creates them):
 
 `agent:triage` → `agent:ready` → `agent:in-progress` → `agent:pr-open` | `agent:needs-info` | `agent:blocked`
