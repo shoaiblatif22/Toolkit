@@ -34,9 +34,8 @@ def cmd_run(args) -> int:
     from .runner import run_issue
 
     rt = _runtime(args)
-    if not args.resume:
-        queue.claim(rt.github, args.issue)
-    state = run_issue(rt, args.issue, resume=args.resume)
+    queue.claim(rt.github, args.issue)
+    state = run_issue(rt, args.issue, resume=not args.fresh)
     print(json.dumps({k: state.get(k) for k in ("issue_number", "status", "pr_url")}))
     return 0 if state.get("status") == "pr_open" else 1
 
@@ -62,6 +61,18 @@ def cmd_ticket(args) -> int:
     return 0
 
 
+def cmd_cancelled(args) -> int:
+    """Called when a build run is cancelled: free the queue, keep the checkpoint."""
+    from .github import labels
+
+    github = _runtime(args).github
+    for issue in github.list_issues([labels.IN_PROGRESS]):
+        github.comment(issue["number"], "The pipeline run was cancelled. Its progress is saved: "
+                                        "relabel `agent:ready` to pick up where it stopped.")
+        labels.set_state(github, issue["number"], labels.BLOCKED)
+    return 0
+
+
 def cmd_labels(args) -> int:
     from .github import labels
 
@@ -79,7 +90,8 @@ def main(argv: list[str] | None = None) -> int:
 
     r = sub.add_parser("run", help="build one story issue")
     r.add_argument("issue", type=int)
-    r.add_argument("--resume", action="store_true", help="continue from the last checkpoint")
+    r.add_argument("--fresh", action="store_true",
+                   help="ignore the last checkpoint and start from scratch")
     r.set_defaults(fn=cmd_run)
 
     c = sub.add_parser("check", help="ticket agent: check a human-written story issue")
@@ -91,6 +103,8 @@ def main(argv: list[str] | None = None) -> int:
     t.add_argument("--create", action="store_true", help="file it on GitHub")
     t.set_defaults(fn=cmd_ticket)
 
+    sub.add_parser("cancelled", help="mark in-progress stories blocked after a cancelled run"
+                   ).set_defaults(fn=cmd_cancelled)
     sub.add_parser("labels", help="create the pipeline labels in the repo").set_defaults(fn=cmd_labels)
 
     args = p.parse_args(argv)

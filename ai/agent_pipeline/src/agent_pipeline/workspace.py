@@ -154,3 +154,25 @@ class Workspace:
 
     def push(self, branch: str) -> None:
         self.git("push", "--force-with-lease", "-u", "origin", branch)
+
+    def restore(self, branch: str, base_branch: str) -> None:
+        """Check out ``branch`` as last pushed, e.g. on a fresh runner after a failure.
+
+        Falls back to the local branch, then to a new branch from the base, so resuming
+        never fails just because nothing was pushed yet.
+        """
+        self.ensure_identity()
+        self.exclude(".agent-work/")
+        if self.git("branch", "--show-current").strip() == branch:
+            return
+        try:
+            self.git("fetch", "origin", branch)
+            self.git("checkout", "-B", branch, "FETCH_HEAD")
+            return
+        except WorkspaceError:
+            pass
+        try:
+            self.git("checkout", branch)
+        except WorkspaceError:
+            self.git("fetch", "origin", base_branch)
+            self.git("checkout", "-B", branch, f"origin/{base_branch}")
