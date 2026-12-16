@@ -63,6 +63,21 @@ detected from marker files such as `pyproject.toml`, or set with `language:` in
 `prompts/__init__.py`. The validator reports code-quality problems as non-blocking notes on
 the PR.
 
+## Resuming after a failure
+
+LangGraph saves a checkpoint after every stage, and the agent branch is pushed after every
+coding and integration step. In Actions the checkpoint database is kept between runs with
+the cache (saved even when a run fails or is cancelled). So a retry doesn't pay for work
+that's already done:
+
+- If a run crashed or was cancelled, relabel the issue `agent:ready` and the next run
+  continues with the stage that was running.
+- If a story is blocked, fix the story or the code on the agent branch and relabel it
+  `agent:ready`. The pipeline re-reads the story, resets the retry counters and continues
+  from the stage that failed.
+- A cancelled run marks its issue `agent:blocked`, so the queue isn't stuck.
+- `agent-pipeline run N --fresh` ignores the checkpoint and starts again.
+
 ## Setup in a target repo
 
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
@@ -90,7 +105,7 @@ pip install -e ".[dev]"
 agent-pipeline ticket "idea" --create
 agent-pipeline check 12              # ticket agent checks issue #12
 agent-pipeline next                  # build the next ready story
-agent-pipeline run 12 [--resume]     # build one story, or resume from its checkpoint
+agent-pipeline run 12 [--fresh]      # build one story (resumes from its checkpoint unless --fresh)
 pytest                               # tests use scripted models, no API keys needed
 ```
 

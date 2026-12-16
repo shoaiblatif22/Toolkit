@@ -27,7 +27,7 @@ from .llm import model_for
 from .models import CodeChange, IntegrationResult, Story, TestReport, ValidationReport
 from .story_format import story_as_prompt, story_from_issue
 from .tools import AgentDeps
-from .workspace import Workspace
+from .workspace import Workspace, WorkspaceError
 
 log = logging.getLogger(__name__)
 AGENT_USAGE = UsageLimits(request_limit=200)
@@ -100,6 +100,13 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
     def story(state: PipelineState) -> Story:
         return Story.model_validate(state["story"])
 
+    def save_progress(state: PipelineState) -> None:
+        """Push the branch after each agent step so a retry on a new runner keeps the work."""
+        try:
+            rt.workspace(state).push(state["branch"])
+        except WorkspaceError as e:  # best effort; open_pr pushes again and fails loudly
+            log.warning("#%s: could not push progress: %s", state.get("issue_number"), e)
+
     # -- nodes -------------------------------------------------------------------------
     def fetch_issue(state: PipelineState) -> PipelineState:
         issue = rt.github.get_issue(state["issue_number"])
@@ -131,6 +138,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             f"feat: {state['story']['title']} (#{state['issue_number']})\n\n"
             f"Coding agent, attempt {n}.\n\n{out.summary}"
         )
+        save_progress(state)
         return {"changes": [*(state.get("changes") or []), out.model_dump()], "feedback": []}
 
     def run_unit_tests(state: PipelineState) -> PipelineState:
@@ -165,6 +173,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             prompt, model=rt.model("integration"), deps=deps(state), usage_limits=AGENT_USAGE
         ).output
         ws.commit_all(f"test: integrate #{state['issue_number']}\n\n{out.summary}")
+        save_progress(state)
         update: PipelineState = {"integration_result": out.model_dump(), "feedback": []}
         if out.feedback_for_coding:
             update["feedback"] = out.feedback_for_coding
