@@ -1,6 +1,6 @@
 """Render stories as issue markdown and parse issue bodies back into stories.
 
-The headings match the labels in ``.github/ISSUE_TEMPLATE/story.yml``. GitHub renders an
+The headings match the labels in ``templates/ISSUE_TEMPLATE/story.yml``. GitHub renders an
 issue form submission as ``### <label>`` sections, so issues made through the form and
 issues made by the ticket agent have the same shape.
 

@@ -43,3 +43,22 @@ def test_configurable_story_labels(github):
     labels_cfg = ["type: story", "type: chore"]
     assert [i["number"] for i in queue.ordered_ready_issues(github, labels_cfg)] == [6, 9]
     assert queue.next_issue(github, labels_cfg)["number"] == 6
+
+
+def test_explains_why_nothing_was_picked(github, caplog):
+    caplog.set_level("INFO", logger="agent_pipeline.github.queue")
+    github.add_issue(8, "dep", "", [labels.STORY])
+    github.add_issue(21, "blocked", "## Dependencies\n- Blocked by #8", READY)
+    assert queue.next_issue(github) is None
+    assert "Skipping #21: blocked by open issue(s) #8." in caplog.text
+
+    caplog.clear()
+    github.add_issue(30, "bug", "", ["type: bug", labels.READY])
+    github.issues[21]["labels"] = [{"name": labels.STORY}]
+    assert queue.next_issue(github) is None
+    assert "#30 are labelled agent:ready but have none of the story labels" in caplog.text
+
+    caplog.clear()
+    github.add_issue(31, "running", "", [labels.STORY, labels.IN_PROGRESS])
+    assert queue.next_issue(github) is None
+    assert "#31 is already in progress" in caplog.text
