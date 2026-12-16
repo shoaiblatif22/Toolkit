@@ -18,20 +18,21 @@ CRITERIA = [
 
 
 def _runtime(github, repo, *, coding, validation, unit="test -f basket.py", lint=None,
-             setup=None, integration=None):
+             setup=None, integration="true"):
     cfg = PipelineConfig(
         repo="acme/app", workdir=str(repo),
-        commands=CommandsConfig(unit_tests=unit, integration_tests="true", lint=lint, setup=setup),
-        limits=LimitsConfig(unit=2, integration=2, validation=2),
+        commands=CommandsConfig(unit_tests=unit, integration_tests=integration, lint=lint,
+                                setup=setup),
+        limits=LimitsConfig(tests=2, validation=2),
     )
-    integration = integration or TestModel(call_tools=[], custom_output_args={"summary": "wired in"})
     return Runtime(config=cfg, github=github,
-                   models={"coding": coding, "integration": integration, "validation": validation})
+                   models={"coding": coding, "validation": validation})
 
 
-def _coding_model():
+def _coding_model(**extra):
     return scripted([("write_file", {"path": "basket.py", "content": "TTL_DAYS = 30\n"})],
-                    {"summary": "Add basket", "files": [{"path": "basket.py", "summary": "new"}]})
+                    {"summary": "Add basket", "files": [{"path": "basket.py", "summary": "new"}],
+                     **extra})
 
 
 def _validation(status="met", seen=None, **extra):
@@ -81,7 +82,7 @@ def test_unit_failures_escalate_after_limit(github, git_repo):
                   unit="echo boom && false")
     state = run_issue(rt, 7, checkpointer=InMemorySaver())
     assert state["status"] == "blocked"
-    assert state["attempts"]["unit"] == 2
+    assert state["attempts"]["tests"] == 2
     assert github.label_names(7) == {labels.STORY, labels.BLOCKED}
     assert "boom" in github.comments[-1][1]
     assert not github.prs
@@ -123,7 +124,7 @@ def test_failing_lint_goes_back_to_coding(github, git_repo):
                   validation=_validation())
     state = run_issue(rt, 7, checkpointer=InMemorySaver())
     assert state["status"] == "blocked"
-    assert state["attempts"]["unit"] == 2
+    assert state["attempts"]["tests"] == 2
     assert "bad-style" in state["feedback"][0]
 
 
@@ -136,17 +137,25 @@ def test_observations_do_not_block(github, git_repo):
     assert "Validator notes (non-blocking)" in github.prs[0]["body"]
 
 
-def test_integration_observations_do_not_block(github, git_repo):
+def test_failing_integration_tests_go_back_to_coding(github, git_repo):
     _issue(github)
-    integration = TestModel(call_tools=[], custom_output_args={
-        "summary": "wired in", "observations": ["Names with NUL bytes reach the database"]})
     rt = _runtime(github, git_repo, coding=_coding_model(), validation=_validation(),
-                  integration=integration)
+                  integration="echo api-broken && false")
+    state = run_issue(rt, 7, checkpointer=InMemorySaver())
+    assert state["status"] == "blocked"
+    assert state["attempts"]["tests"] == 2
+    assert len(state["changes"]) == 2
+    assert "api-broken" in state["feedback"][0]
+
+
+def test_coding_observations_do_not_block(github, git_repo):
+    _issue(github)
+    coding = _coding_model(observations=["Names with NUL bytes reach the database"])
+    rt = _runtime(github, git_repo, coding=coding, validation=_validation())
     state = run_issue(rt, 7, checkpointer=InMemorySaver())
     assert state["status"] == "pr_open"
-    assert (state.get("attempts") or {}).get("integration", 0) <= 1
     body = github.prs[0]["body"]
-    assert "## Integration notes (non-blocking)" in body
+    assert "## Coding notes (non-blocking)" in body
     assert "NUL bytes" in body
 
 
@@ -179,5 +188,5 @@ def test_progress_is_logged(github, git_repo, caplog):
     run_issue(rt, 7, checkpointer=InMemorySaver())
     text = caplog.text
     assert "#7 coding: started" in text
-    assert "#7 run_unit_tests: `test -f basket.py` passed" in text
+    assert "#7 run_tests: `test -f basket.py` passed" in text
     assert "#7 open_pr: status pr_open" in text

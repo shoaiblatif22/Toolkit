@@ -1,4 +1,4 @@
-"""LangGraph pipeline: story issue -> code -> unit tests -> integration -> validation -> PR.
+"""LangGraph pipeline: story issue -> code and tests -> test run -> validation -> PR.
 
 Agents do the thinking. Everything that must be trustworthy (fetching the issue, running
 tests, git, opening the PR, labels) is plain code in graph nodes. Test results in state come
@@ -19,12 +19,12 @@ from langgraph.graph import END, START, StateGraph
 from pydantic_ai.models import Model
 from pydantic_ai.usage import UsageLimits
 
-from .agents.code_agents import coding_agent, integration_agent, validation_agent
+from .agents.code_agents import coding_agent, validation_agent
 from .config import PipelineConfig
 from .github import labels
 from .github.client import GitHubClient
 from .llm import model_for
-from .models import CodeChange, IntegrationResult, Story, TestReport, ValidationReport
+from .models import CodeChange, Story, TestReport, ValidationReport
 from .story_format import story_as_prompt, story_from_issue
 from .tools import AgentDeps
 from .workspace import Workspace, WorkspaceError
@@ -41,9 +41,8 @@ class PipelineState(TypedDict, total=False):
     workdir: str
     changes: list[dict[str, Any]]
     unit_report: dict[str, Any]
-    lint_report: dict[str, Any]
     integration_report: dict[str, Any]
-    integration_result: dict[str, Any]
+    lint_report: dict[str, Any]
     validation: dict[str, Any]
     feedback: list[str]
     attempts: dict[str, int]
@@ -126,7 +125,13 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
         return {"branch": branch, "workdir": str(ws.root)}
 
     def coding(state: PipelineState) -> PipelineState:
-        prompt = "Implement this story.\n\n" + story_as_prompt(story(state))
+        ws = rt.workspace(state)
+        merge_output = ws.merge_base(cfg.base_branch)
+        prompt = (
+            "Implement this story, with its unit and integration tests.\n\n"
+            + story_as_prompt(story(state))
+            + f"\n\n## Merge of latest {cfg.base_branch}\n```\n{merge_output[-3000:]}\n```"
+        )
         if state.get("feedback"):
             prompt += "\n\n## Feedback from the previous attempt (fix these first)\n"
             prompt += "\n".join(f"- {f}" for f in state["feedback"])
@@ -134,64 +139,37 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             prompt, model=rt.model("coding"), deps=deps(state), usage_limits=AGENT_USAGE
         ).output
         n = len(state.get("changes") or []) + 1
-        rt.workspace(state).commit_all(
+        ws.commit_all(
             f"feat: {state['story']['title']} (#{state['issue_number']})\n\n"
             f"Coding agent, attempt {n}.\n\n{out.summary}"
         )
         save_progress(state)
         return {"changes": [*(state.get("changes") or []), out.model_dump()], "feedback": []}
 
-    def run_unit_tests(state: PipelineState) -> PipelineState:
+    def run_tests(state: PipelineState) -> PipelineState:
+        """Run unit tests, integration tests and lint for real, stopping at the first failure."""
         ws = rt.workspace(state)
-        setup = ws.sync_dependencies(cfg.commands.setup, cfg.commands.timeout_seconds)
-        unit = (setup if setup and not setup.passed
-                else ws.sh(cfg.commands.unit_tests, timeout=cfg.commands.timeout_seconds))
-        # Keep the unit test result separate from lint so it reaches the validator as is.
-        update: PipelineState = {"unit_report": unit.model_dump(), "lint_report": {}}
-        failed = None if unit.passed else unit
-        if unit.passed and cfg.commands.lint:
-            lint = ws.sh(cfg.commands.lint, timeout=cfg.commands.timeout_seconds)
-            update["lint_report"] = lint.model_dump()
-            failed = None if lint.passed else lint
-        update["feedback"] = []
+        commands = cfg.commands
+        update: PipelineState = {"unit_report": {}, "integration_report": {}, "lint_report": {},
+                                 "feedback": []}
+        setup = ws.sync_dependencies(commands.setup, commands.timeout_seconds)
+        if setup and not setup.passed:
+            update["unit_report"] = setup.model_dump()
+            failed: TestReport | None = setup
+        else:
+            failed = None
+            for key, cmd in (("unit_report", commands.unit_tests),
+                             ("integration_report", commands.integration_tests),
+                             ("lint_report", commands.lint)):
+                if not cmd:
+                    continue
+                report = ws.sh(cmd, timeout=commands.timeout_seconds)
+                update[key] = report.model_dump()  # type: ignore[literal-required]
+                if not report.passed:
+                    failed = report
+                    break
         if failed:
-            update["attempts"] = _bump(state, "unit")
-            update["feedback"] = [f"`{failed.command}` failed:\n{failed.output[-4000:]}"]
-        return update
-
-    def integration(state: PipelineState) -> PipelineState:
-        ws = rt.workspace(state)
-        merge_output = ws.merge_base(cfg.base_branch)
-        prompt = (
-            "Integrate this story into the codebase.\n\n" + story_as_prompt(story(state))
-            + f"\n\n## Merge of latest {cfg.base_branch}\n```\n{merge_output[-3000:]}\n```"
-        )
-        if state.get("feedback"):
-            prompt += "\n\n## Problems from the previous integration run\n"
-            prompt += "\n".join(f"- {f}" for f in state["feedback"])
-        out: IntegrationResult = integration_agent.run_sync(
-            prompt, model=rt.model("integration"), deps=deps(state), usage_limits=AGENT_USAGE
-        ).output
-        ws.commit_all(f"test: integrate #{state['issue_number']}\n\n{out.summary}")
-        save_progress(state)
-        update: PipelineState = {"integration_result": out.model_dump(), "feedback": []}
-        if out.feedback_for_coding:
-            update["feedback"] = out.feedback_for_coding
-            update["attempts"] = _bump(state, "integration")
-        return update
-
-    def run_integration_tests(state: PipelineState) -> PipelineState:
-        ws = rt.workspace(state)
-        setup = ws.sync_dependencies(cfg.commands.setup, cfg.commands.timeout_seconds)
-        reports = [setup] if setup and not setup.passed else [
-            ws.sh(c, timeout=cfg.commands.timeout_seconds)
-            for c in (cfg.commands.integration_tests, cfg.commands.unit_tests,
-                      cfg.commands.lint) if c]
-        failed = next((r for r in reports if not r.passed), None)
-        report = failed or reports[0]
-        update: PipelineState = {"integration_report": report.model_dump()}
-        if failed:
-            update["attempts"] = _bump(state, "integration")
+            update["attempts"] = _bump(state, "tests")
             update["feedback"] = [f"`{failed.command}` failed:\n{failed.output[-4000:]}"]
         return update
 
@@ -255,20 +233,10 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
     def after_fetch(state: PipelineState) -> str:
         return "escalate" if state.get("status") == "needs_info" else "setup_branch"
 
-    def after_unit(state: PipelineState) -> str:
+    def after_tests(state: PipelineState) -> str:
         if not state.get("feedback"):
-            return "integration"
-        return "coding" if state["attempts"].get("unit", 0) < limits.unit else "escalate"
-
-    def after_integration_agent(state: PipelineState) -> str:
-        if not state.get("feedback"):
-            return "run_integration_tests"
-        return "coding" if state["attempts"].get("integration", 0) < limits.integration else "escalate"
-
-    def after_integration_tests(state: PipelineState) -> str:
-        if state["integration_report"]["passed"]:
             return "validation"
-        return "integration" if state["attempts"].get("integration", 0) < limits.integration else "escalate"
+        return "coding" if state["attempts"].get("tests", 0) < limits.tests else "escalate"
 
     def after_validation(state: PipelineState) -> str:
         if not state.get("feedback"):
@@ -282,7 +250,7 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
             n = state.get("issue_number")
             log.info("#%s %s: started (attempts %s)", n, name, state.get("attempts") or {})
             out = fn(state)
-            for key in ("unit_report", "integration_report"):
+            for key in ("unit_report", "integration_report", "lint_report"):
                 if out.get(key):
                     log.info("#%s %s: `%s` %s", n, name, out[key]["command"],
                              "passed" if out[key]["passed"] else "FAILED")
@@ -298,19 +266,14 @@ def build_graph(rt: Runtime, checkpointer: Any = None):
 
     g = StateGraph(PipelineState)
     for name, fn in [("fetch_issue", fetch_issue), ("setup_branch", setup_branch),
-                     ("coding", coding), ("run_unit_tests", run_unit_tests),
-                     ("integration", integration), ("run_integration_tests", run_integration_tests),
+                     ("coding", coding), ("run_tests", run_tests),
                      ("validation", validation), ("open_pr", open_pr), ("escalate", escalate)]:
         g.add_node(name, logged(name, fn))
     g.add_edge(START, "fetch_issue")
     g.add_conditional_edges("fetch_issue", after_fetch, ["setup_branch", "escalate"])
     g.add_edge("setup_branch", "coding")
-    g.add_edge("coding", "run_unit_tests")
-    g.add_conditional_edges("run_unit_tests", after_unit, ["integration", "coding", "escalate"])
-    g.add_conditional_edges("integration", after_integration_agent,
-                            ["run_integration_tests", "coding", "escalate"])
-    g.add_conditional_edges("run_integration_tests", after_integration_tests,
-                            ["validation", "integration", "escalate"])
+    g.add_edge("coding", "run_tests")
+    g.add_conditional_edges("run_tests", after_tests, ["validation", "coding", "escalate"])
     g.add_conditional_edges("validation", after_validation, ["open_pr", "coding", "escalate"])
     g.add_edge("open_pr", END)
     g.add_edge("escalate", END)
@@ -331,9 +294,9 @@ def pr_body(state: PipelineState) -> str:
         lines += ["", v["summary"]]
         if v.get("observations"):
             lines += ["", "## Validator notes (non-blocking)", *[f"- {o}" for o in v["observations"]]]
-    notes = (state.get("integration_result") or {}).get("observations")
+    notes = [o for c in state.get("changes") or [] for o in c.get("observations") or []]
     if notes:
-        lines += ["", "## Integration notes (non-blocking)", *[f"- {o}" for o in notes]]
+        lines += ["", "## Coding notes (non-blocking)", *[f"- {o}" for o in notes]]
     lines += ["", "## Test evidence", "", _report_text("Unit tests", state.get("unit_report")), "",
               _report_text("Integration tests", state.get("integration_report")), "",
               "_Opened by the agent pipeline. It never merges: please review and approve._"]

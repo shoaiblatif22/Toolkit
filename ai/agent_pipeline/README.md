@@ -1,22 +1,19 @@
 # Agent pipeline
 
-Turns GitHub **story** issues into pull requests with four agents:
+Turns GitHub **story** issues into pull requests with three agents:
 
 | Agent | Job | Can edit code |
 | --- | --- | --- |
 | Ticket | Checks human-written story issues; can also refine a rough idea into a story from the CLI | No |
-| Coding | Implements the story and its unit tests | Yes |
-| Integration test | Merges latest main, wires the feature in, adds integration tests | Yes |
+| Coding | Merges latest main, implements and wires in the story, writes its unit and integration tests, runs them | Yes |
 | Validation | Checks every acceptance criterion against the code and real test output | No (read-only) |
 
 [LangGraph](https://github.com/langchain-ai/langgraph) orchestrates; each agent is a
 [Pydantic AI](https://github.com/pydantic/pydantic-ai) agent with a typed output.
 
 ```
-fetch_issue → setup_branch → coding → run_unit_tests ─fail─► coding (max limits.unit)
-                                          │ pass
-                                     integration → run_integration_tests ─fail─► integration
-                                          │ pass
+fetch_issue → setup_branch → coding → run_tests ─fail─► coding (max limits.tests)
+                                          │ unit, integration and lint pass
                                       validation ─not met─► coding (max limits.validation)
                                           │ pass
                                        open_pr → END        any limit hit → escalate (agent:blocked)
@@ -24,7 +21,7 @@ fetch_issue → setup_branch → coding → run_unit_tests ─fail─► coding 
 
 Test results are produced by graph nodes running your configured commands, never by an
 agent's own claims. The validator's verdict is checked in code: every acceptance criterion
-must be `met` and both test runs must pass.
+must be `met` and the unit tests, integration tests and lint must all pass.
 
 **The pipeline never merges.** It opens a PR only when everything passes. Protect your base
 branch (require one approving review and passing checks, no bypass for the agent's token) so
@@ -53,8 +50,8 @@ The next story is the oldest open `story` + `agent:ready` issue (`priority:high`
 
 ## Coding standards
 
-Every coding, integration and validation run gets general clean-code rules (in
-`prompts/coding.md` and `prompts/integration.md`). On top of those, a language guide from
+Every coding and validation run gets general clean-code rules, and the coding agent also
+gets unit and integration test rules (in `prompts/coding.md`). On top of those, a language guide from
 `prompts/languages/` is added for the repo's language. `python.md` sets the project layout (`__main__.py` entry point, `controller.py` endpoints with no business logic, `service.py` business logic, `repository.py` database access, `config.py` settings) requires Pydantic for all data validation (request and response models, domain models, message payloads, settings), and covers typing and idioms,
 OOP and SOLID, when to use common design patterns (repository, service layer, strategy,
 adapter, dependency injection), error handling and pytest conventions. The language is
@@ -66,7 +63,7 @@ the PR.
 ## Resuming after a failure
 
 LangGraph saves a checkpoint after every stage, and the agent branch is pushed after every
-coding and integration step. In Actions the checkpoint database is kept between runs with
+coding step. In Actions the checkpoint database is kept between runs with
 the cache (saved even when a run fails or is cancelled). So a retry doesn't pay for work
 that's already done:
 

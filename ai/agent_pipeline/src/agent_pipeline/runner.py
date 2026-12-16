@@ -57,6 +57,9 @@ def _prepare_resume(rt: Runtime, graph: Any, cfg: dict[str, Any], number: int) -
     values = snapshot.values or {}
     if not values.get("branch"):
         return False
+    if any(node not in graph.nodes for node in snapshot.next):
+        log.info("#%s: checkpoint is from an older pipeline layout, starting fresh", number)
+        return False
     if snapshot.next:  # interrupted mid-run
         log.info("#%s: resuming at %s", number, ", ".join(snapshot.next))
     elif values.get("status") == "blocked":
@@ -65,6 +68,8 @@ def _prepare_resume(rt: Runtime, graph: Any, cfg: dict[str, Any], number: int) -
         if i is None or i + 1 >= len(history) or not history[i + 1].next:
             return False
         failed_node = history[i + 1].next[0]
+        if failed_node not in graph.nodes:
+            return False
         update: dict[str, Any] = {"attempts": {}, "status": "running"}
         issue = rt.github.get_issue(number)
         try:

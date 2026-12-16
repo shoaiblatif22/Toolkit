@@ -31,10 +31,9 @@ def test_reasoning_is_medium_for_coding_low_elsewhere_and_overridable(monkeypatc
     from agent_pipeline.llm import model_for
 
     cfg = PipelineConfig(repo="a/b", commands=CommandsConfig(unit_tests="true"),
-                         models={"ticket": "test", "coding": "test", "integration": "test",
-                                 "validation": "test"})
+                         models={"ticket": "test", "coding": "test", "validation": "test"})
     assert model_for(cfg, "coding").settings["thinking"] == "medium"
-    for agent in ("ticket", "integration", "validation"):
+    for agent in ("ticket", "validation"):
         assert model_for(cfg, agent).settings["thinking"] == "low"
 
     cfg.reasoning = ReasoningConfig(validation="high")
@@ -49,8 +48,7 @@ def test_prompt_caching_is_on_with_a_key_per_agent():
     from agent_pipeline.llm import model_for
 
     cfg = PipelineConfig(repo="a/b", commands=CommandsConfig(unit_tests="true"),
-                         models={"ticket": "test", "coding": "test", "integration": "test",
-                                 "validation": "test"})
+                         models={"ticket": "test", "coding": "test", "validation": "test"})
     settings = model_for(cfg, "coding").settings
     assert settings["cache"] is True
     assert settings["openai_prompt_cache_key"] == "a/b:coding"

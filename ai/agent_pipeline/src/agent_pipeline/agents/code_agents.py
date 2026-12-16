@@ -1,10 +1,10 @@
-"""Coding, integration test and validation agents."""
+"""Coding and validation agents."""
 
 from __future__ import annotations
 
 from pydantic_ai import Agent, RunContext
 
-from ..models import CodeChange, IntegrationResult, ValidationReport
+from ..models import CodeChange, ValidationReport
 from ..prompts import detect_language, language_guide, load_prompt
 from ..tools import (
     READ_TOOLS,
@@ -19,16 +19,8 @@ coding_agent = Agent(
     output_type=CodeChange,
     deps_type=AgentDeps,
     instructions=load_prompt("coding"),
-    tools=[*READ_TOOLS, *WRITE_TOOLS, run_unit_tests, run_lint],
-    name="coding",
-)
-
-integration_agent = Agent(
-    output_type=IntegrationResult,
-    deps_type=AgentDeps,
-    instructions=load_prompt("integration"),
     tools=[*READ_TOOLS, *WRITE_TOOLS, run_unit_tests, run_integration_tests, run_lint],
-    name="integration",
+    name="coding",
 )
 
 # Read-only on purpose: the validator judges, it never edits.
@@ -49,5 +41,5 @@ def language_instructions(ctx: RunContext[AgentDeps]) -> str:
     return language_guide(language or detect_language(ctx.deps.workspace.root))
 
 
-for _agent in (coding_agent, integration_agent, validation_agent):
+for _agent in (coding_agent, validation_agent):
     _agent.instructions(language_instructions)

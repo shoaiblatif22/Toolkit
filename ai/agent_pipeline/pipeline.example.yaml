@@ -7,17 +7,16 @@ base_branch: main
 models:
   ticket: openai:gpt-6-luna
   coding: openai:gpt-6.2-sol
-  integration: openai:gpt-6.2-sol
   validation: openai:gpt-6.2-sol
   # Anthropic works the same way, e.g. coding: anthropic:claude-sonnet-5-5
 
 # Reasoning effort: minimal | low | medium | high | xhigh | max, true/false, or null to
 # keep the model's own default. Per-agent values override `default`.
 reasoning:
-  default: low      # ticket, integration and validation
+  default: low      # ticket and validation
   coding: medium
 
-# Language guidelines for the coding, integration and validation agents
+# Language guidelines for the coding and validation agents
 # (prompts/languages/<language>.md). Leave unset to detect from the repo
 # (pyproject.toml, setup.py, requirements.txt -> python), or set `none` to turn them off.
 # language: python
@@ -41,6 +40,5 @@ commands:
 
 # How many times each loop may retry before the issue is labelled agent:blocked.
 limits:
-  unit: 3
-  integration: 3
-  validation: 2
+  tests: 3        # unit tests, integration tests or lint failed
+  validation: 2   # an acceptance criterion wasn't met
