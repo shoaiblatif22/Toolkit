@@ -138,8 +138,11 @@ jobs:
         run: |
           docker run -d --name rabbitmq -p 5672:5672 \
             -e RABBITMQ_DEFAULT_USER="$USER" -e RABBITMQ_DEFAULT_PASS="$PASSWORD" "$IMAGE"
+          # Probe the AMQP port inside the container. rabbitmq-diagnostics run this early (as
+          # root) can create a root-owned Erlang cookie that stops the broker from booting, and
+          # the runner's published port accepts connections before the broker listens.
           for _ in $(seq 60); do
-            docker exec rabbitmq rabbitmq-diagnostics -q check_port_connectivity && exit 0
+            docker exec rabbitmq bash -c '</dev/tcp/127.0.0.1/5672' 2>/dev/null && exit 0
             sleep 2
           done
           docker logs rabbitmq
