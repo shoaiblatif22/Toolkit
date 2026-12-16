@@ -78,6 +78,9 @@ jobs:
       group: agent-pipeline-build
       cancel-in-progress: false
     timeout-minutes: 180
+    # Issue-triggered runs get read-only cache access by default; the checkpoint save needs
+    # write. Only the pipeline's own checkpoint file is cached.
+    cache-mode: write
     steps:
       - uses: actions/checkout@v4
         with:
