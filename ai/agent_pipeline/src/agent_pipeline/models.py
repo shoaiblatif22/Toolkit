@@ -98,7 +98,15 @@ class ValidationReport(BaseModel):
     """Validation agent output."""
 
     criteria: list[CriterionResult]
-    requirement_gaps: list[str] = Field(default_factory=list)
+    requirement_gaps: list[str] = Field(
+        default_factory=list,
+        description="Requirements from the story that the change does NOT implement. Blocking.",
+    )
+    observations: list[str] = Field(
+        default_factory=list,
+        description="Non-blocking notes: reasonable choices the story left open, extra validation, "
+        "behaviour beyond the story, suggestions",
+    )
     summary: str
 
     def all_met(self) -> bool:
