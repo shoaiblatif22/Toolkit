@@ -5,15 +5,16 @@ base_branch: main
 # One model per agent. Any Pydantic AI model string works (openai:, anthropic:, google-gla:,
 # groq:, mistral:, bedrock:, ...), or <name>:<model> for a provider declared below.
 models:
-  ticket: openai:gpt-5-mini
+  ticket: anthropic:claude-haiku-5-5
   coding: anthropic:claude-sonnet-5-5
   integration: anthropic:claude-sonnet-5-5
-  validation: anthropic:claude-opus-5-5
+  validation: anthropic:claude-sonnet-5-5   # anthropic:claude-opus-5-5 for a stricter gate
 
 # Reasoning effort: minimal | low | medium | high | xhigh | max, true/false, or null to
 # keep the model's own default. Per-agent values override `default`.
 reasoning:
   default: medium
+  ticket: low
   # validation: high
 
 # Language guidelines for the coding, integration and validation agents
