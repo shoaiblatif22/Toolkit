@@ -1,10 +1,10 @@
-# Reusable CI/CD pipeline: build -> test -> docker-build -> docker-push.
+# Reusable CI/CD pipeline: build -> unit-tests + integration-tests (in parallel) -> docker.
 # Documentation and an example caller: ci-cd-templates/README.md.
 # GitHub only runs reusable workflows from .github/workflows, so the template itself lives here.
 #
 # Every input has a default; a calling repo overrides only what it needs with `with:`.
-# docker-push runs only on a push to `push-branch` and waits in the `push-environment`
-# environment, so a person must click "Approve and deploy" before anything reaches the registry.
+# The docker job builds the image and pushes it on every run once the tests pass, tagged with
+# the commit SHA, plus `latest` on `latest-branch`. Pull requests from forks build but don't push.
 name: ci-cd-template
 
 on:
@@ -25,12 +25,18 @@ on:
         description: Builds the project. Empty skips it.
         type: string
         default: python -m pip wheel --no-deps --wheel-dir dist .
-      test-command:
-        description: Test command; multiple lines run in order and stop at the first failure
+      unit-test-command:
+        description: Unit tests, run without services. Multiple lines run in order.
         type: string
         default: pytest -q
+      integration-test-command:
+        description: >-
+          Integration tests, run in their own job with the PostgreSQL and RabbitMQ services
+          below. Multiple lines run in order. Empty skips the job.
+        type: string
+        default: ""
       test-env:
-        description: Extra environment for the test stage, one KEY=VALUE per line
+        description: Extra environment for the integration tests, one KEY=VALUE per line
         type: string
         default: ""
       postgres-image:
@@ -70,14 +76,10 @@ on:
         description: Image name without registry or tag. Defaults to owner/repo.
         type: string
         default: ""
-      push-branch:
-        description: Only pushes to this branch can push an image
+      latest-branch:
+        description: Runs on this branch also tag the image `latest`
         type: string
         default: main
-      push-environment:
-        description: Environment that holds the manual approval for docker-push
-        type: string
-        default: registry
     secrets:
       registry-username:
         description: Registry login. Defaults to the workflow actor (works for ghcr.io).
@@ -106,8 +108,23 @@ jobs:
         if: inputs.build-command != ''
         run: ${{ inputs.build-command }}
 
-  test:
+  unit-tests:
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Install
+        run: ${{ inputs.install-command }}
+      - name: Unit tests
+        shell: bash -eo pipefail {0}
+        run: ${{ inputs.unit-test-command }}
+
+  integration-tests:
+    needs: build
+    if: inputs.integration-test-command != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -154,15 +171,23 @@ jobs:
         run: printf '%s\n' "$TEST_ENV" >> "$GITHUB_ENV"
       - name: Install
         run: ${{ inputs.install-command }}
-      - name: Test
+      - name: Integration tests
         shell: bash -eo pipefail {0}
-        run: ${{ inputs.test-command }}
+        run: ${{ inputs.integration-test-command }}
 
-  docker-build:
-    needs: test
+  docker:
+    needs: [unit-tests, integration-tests]
+    # Runs when both test jobs passed, or integration tests were skipped.
+    if: >-
+      !cancelled() && needs.unit-tests.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.integration-tests.result)
     runs-on: ubuntu-latest
-    outputs:
-      image: ${{ steps.name.outputs.image }}
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # A fork's pull request gets a read-only token, so its image is built but not pushed.
+      PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
       - uses: actions/checkout@v4
       - name: Image name
@@ -173,39 +198,22 @@ jobs:
       - name: Build image
         env:
           IMAGE: ${{ steps.name.outputs.image }}
-        run: |
-          docker build -f "${{ inputs.dockerfile }}" -t "$IMAGE:${{ github.sha }}" "${{ inputs.docker-context }}"
-          docker save "$IMAGE:${{ github.sha }}" | gzip > image.tar.gz
-      # The push job reuses this exact image instead of building again.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: docker-image
-          path: image.tar.gz
-          retention-days: 7
-
-  docker-push:
-    needs: docker-build
-    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', inputs.push-branch)
-    runs-on: ubuntu-latest
-    # Give this environment required reviewers so the push waits for a manual approval.
-    environment: ${{ inputs.push-environment }}
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: docker-image
+        run: docker build -f "${{ inputs.dockerfile }}" -t "$IMAGE:${{ github.sha }}" "${{ inputs.docker-context }}"
       - name: Log in to the registry
+        if: env.PUSH == 'true'
         env:
           USERNAME: ${{ secrets.registry-username || github.actor }}
           PASSWORD: ${{ secrets.registry-password || github.token }}
         run: echo "$PASSWORD" | docker login "${{ inputs.registry }}" -u "$USERNAME" --password-stdin
       - name: Push image
+        if: env.PUSH == 'true'
         env:
-          IMAGE: ${{ needs.docker-build.outputs.image }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          LATEST: ${{ github.ref == format('refs/heads/{0}', inputs.latest-branch) }}
         run: |
-          gunzip -c image.tar.gz | docker load
-          docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
           docker push "$IMAGE:${{ github.sha }}"
-          docker push "$IMAGE:latest"
+          if [ "$LATEST" = true ]; then
+            docker tag "$IMAGE:${{ github.sha }}" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
+          echo "Pushed $IMAGE:${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
