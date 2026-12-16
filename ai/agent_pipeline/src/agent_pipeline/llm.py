@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import Any, cast
 
 from pydantic_ai.models import Model, infer_model
 from pydantic_ai.settings import ModelSettings, merge_model_settings
@@ -11,7 +12,7 @@ from .config import Effort, PipelineConfig, ProviderConfig
 
 
 def build_model(spec: str, providers: dict[str, ProviderConfig] | None = None,
-                reasoning: Effort | None = None) -> Model:
+                reasoning: Effort | None = None, cache_key: str | None = None) -> Model:
     """Build a model from ``<provider>:<model name>``.
 
     Built-in Pydantic AI providers (``openai``, ``anthropic``, ``google``, ``groq``,
@@ -21,6 +22,10 @@ def build_model(spec: str, providers: dict[str, ProviderConfig] | None = None,
 
     ``reasoning`` becomes the model's default ``thinking`` setting, which Pydantic AI maps to
     each provider's own reasoning or thinking-effort option.
+
+    Prompt caching is always on. Each agent works in a tool loop that resends the whole
+    conversation on every request, and cached input costs about a tenth of fresh input.
+    ``cache_key`` keeps an agent's requests on the same OpenAI cache, which raises hit rates.
     """
     providers = providers or {}
     prefix, sep, name = spec.partition(":")
@@ -28,10 +33,13 @@ def build_model(spec: str, providers: dict[str, ProviderConfig] | None = None,
         model = _openai_compatible(name, providers[prefix])
     else:
         model = infer_model(spec)
+    extra: dict[str, Any] = {"cache": True}
     if reasoning is not None:
-        extra: ModelSettings = {"thinking": reasoning}
-        # Model defaults are merged into every request made with this model.
-        model._settings = merge_model_settings(model.settings, extra)
+        extra["thinking"] = reasoning
+    if cache_key:
+        extra["openai_prompt_cache_key"] = cache_key  # other providers ignore openai_ settings
+    # Model defaults are merged into every request made with this model.
+    model._settings = merge_model_settings(model.settings, cast(ModelSettings, extra))
     return model
 
 
@@ -49,4 +57,4 @@ def _openai_compatible(model_name: str, provider: ProviderConfig) -> Model:
 
 def model_for(config: PipelineConfig, agent: str) -> Model:
     return build_model(getattr(config.models, agent), config.providers,
-                       config.reasoning.for_agent(agent))
+                       config.reasoning.for_agent(agent), cache_key=f"{config.repo}:{agent}")

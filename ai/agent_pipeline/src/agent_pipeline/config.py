@@ -26,10 +26,10 @@ class ModelsConfig(BaseModel):
     declared under ``providers``.
     """
 
-    ticket: str = "anthropic:claude-haiku-5-5"
-    coding: str = "anthropic:claude-sonnet-5-5"
-    integration: str = "anthropic:claude-sonnet-5-5"
-    validation: str = "anthropic:claude-sonnet-5-5"
+    ticket: str = "openai:gpt-6-luna"
+    coding: str = "openai:gpt-6.2-sol"
+    integration: str = "openai:gpt-6.2-sol"
+    validation: str = "openai:gpt-6.2-sol"
 
 
 Effort = Literal["minimal", "low", "medium", "high", "xhigh", "max"] | bool
@@ -40,9 +40,9 @@ class ReasoningConfig(BaseModel):
     ``thinking`` setting. ``default`` applies to any agent without its own value; ``null``
     leaves the model's own default untouched."""
 
-    default: Effort | None = "medium"
+    default: Effort | None = "low"
     ticket: Effort | None = None
-    coding: Effort | None = None
+    coding: Effort | None = "medium"
     integration: Effort | None = None
     validation: Effort | None = None
 

@@ -85,8 +85,10 @@ checkpoint is never saved.
 ## Setup in a target repo
 
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
-   Reasoning effort defaults to `medium` for every agent; override it per agent under
-   `reasoning:` (`minimal` to `max`, or `null` for the model's own default).
+   Reasoning effort defaults to `medium` for the coding agent and `low` for the others;
+   override it per agent under `reasoning:` (`minimal` to `max`, or `null` for the model's
+   own default). Prompt caching is always on, with an OpenAI cache key per repo and agent,
+   so the growing conversation in each agent's tool loop is billed at the cached rate.
 2. Copy `templates/ISSUE_TEMPLATE/` to `.github/ISSUE_TEMPLATE/`.
 3. Copy `examples/agent-pipeline-caller.yml` to `.github/workflows/`.
 4. Add secrets: `TOOLKIT_TOKEN` (read access to Toolkit), the API keys for the providers you
