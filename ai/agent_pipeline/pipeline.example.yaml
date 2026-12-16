@@ -16,6 +16,11 @@ reasoning:
   default: medium
   # validation: high
 
+# Language guidelines for the coding, integration and validation agents
+# (prompts/languages/<language>.md). Leave unset to detect from the repo
+# (pyproject.toml, setup.py, requirements.txt -> python), or set `none` to turn them off.
+# language: python
+
 # Self-hosted or custom OpenAI-compatible servers (vLLM, Ollama, LM Studio, TGI, ...).
 providers:
   selfhosted:

@@ -16,5 +16,11 @@ Put everything else in `observations`, which do not block: sensible choices for 
 story left open (for example a 404 on an endpoint the story did not mention), extra input
 validation, small additions, style or design suggestions.
 
+Also review the change as a senior engineer would, against the coding standards in these
+instructions (clean code, and the language guidelines when present). Report design or quality
+problems, such as business logic in a route handler, duplicated logic, missing type hints or
+swallowed exceptions, in `observations` with file:line, so the reviewer sees them on the PR.
+They do not block.
+
 Be strict and specific. Do not trust summaries written by other agents; check the code.
 Copy each acceptance criterion's text exactly into `criterion`.

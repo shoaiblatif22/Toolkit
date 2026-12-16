@@ -79,6 +79,11 @@ class PipelineConfig(BaseModel):
         default=["story"],
         description="An issue with any of these labels (plus agent:ready) can be built",
     )
+    language: str | None = Field(
+        default=None,
+        description="Language guidelines for the coding agents (e.g. python). Unset: detect "
+                    "from the repo (pyproject.toml etc.). 'none' turns them off.",
+    )
     commands: CommandsConfig
     limits: LimitsConfig = LimitsConfig()
     checkpoint_db: str = ".agent-work/checkpoints.sqlite"
