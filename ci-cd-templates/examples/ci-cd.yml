@@ -9,13 +9,14 @@ on:
 
 permissions:
   contents: read
-  packages: write   # lets the docker-push stage publish to ghcr.io
+  packages: write   # lets the docker job push to ghcr.io
 
 jobs:
   pipeline:
     uses: shoaiblatif22/Toolkit/.github/workflows/ci-cd.yml@main
     with:
-      test-command: pytest -q
+      unit-test-command: pytest -q
+      # integration-test-command: pytest tests/integration -q
       # postgres-image: postgres:18
     # secrets:   # only for a registry other than ghcr.io
     #   registry-username: ${{ secrets.REGISTRY_USERNAME }}
