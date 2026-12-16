@@ -29,7 +29,7 @@ class ModelsConfig(BaseModel):
     ticket: str = "anthropic:claude-haiku-5-5"
     coding: str = "anthropic:claude-sonnet-5-5"
     integration: str = "anthropic:claude-sonnet-5-5"
-    validation: str = "anthropic:claude-opus-5-5"
+    validation: str = "anthropic:claude-sonnet-5-5"
 
 
 Effort = Literal["minimal", "low", "medium", "high", "xhigh", "max"] | bool
