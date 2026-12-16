@@ -32,6 +32,25 @@ class ModelsConfig(BaseModel):
     validation: str = "anthropic:claude-opus-5-5"
 
 
+Effort = Literal["minimal", "low", "medium", "high", "xhigh", "max"] | bool
+
+
+class ReasoningConfig(BaseModel):
+    """Reasoning (thinking) effort per agent, mapped to Pydantic AI's provider-agnostic
+    ``thinking`` setting. ``default`` applies to any agent without its own value; ``null``
+    leaves the model's own default untouched."""
+
+    default: Effort | None = "medium"
+    ticket: Effort | None = None
+    coding: Effort | None = None
+    integration: Effort | None = None
+    validation: Effort | None = None
+
+    def for_agent(self, agent: str) -> Effort | None:
+        value = getattr(self, agent)
+        return self.default if value is None else value
+
+
 class CommandsConfig(BaseModel):
     setup: str | None = None
     unit_tests: str
@@ -55,6 +74,7 @@ class PipelineConfig(BaseModel):
     )
     models: ModelsConfig = ModelsConfig()
     providers: dict[str, ProviderConfig] = {}
+    reasoning: ReasoningConfig = ReasoningConfig()
     commands: CommandsConfig
     limits: LimitsConfig = LimitsConfig()
     checkpoint_db: str = ".agent-work/checkpoints.sqlite"

@@ -46,6 +46,8 @@ The next story is the oldest open `story` + `agent:ready` issue (`priority:high`
 ## Setup in a target repo
 
 1. Copy `pipeline.example.yaml` to `pipeline.yaml` and set your test commands and models.
+   Reasoning effort defaults to `medium` for every agent; override it per agent under
+   `reasoning:` (`minimal` to `max`, or `null` for the model's own default).
 2. Copy `.github/ISSUE_TEMPLATE/` from this repo.
 3. Copy `examples/agent-pipeline-caller.yml` to `.github/workflows/`.
 4. Add secrets: `TOOLKIT_TOKEN` (read access to Toolkit), the API keys for the providers you
