@@ -2,7 +2,7 @@
 
 A local testing area for deploying apps to Kubernetes with [Argo CD](https://argo-cd.readthedocs.io/),
 using the app-of-apps pattern: one root Application watches `apps/`, and each file there
-deploys one app from `workloads/`.
+deploys one app's Helm chart from `workloads/`.
 
 ```
 deployments/
@@ -11,11 +11,14 @@ deployments/
 │   └── root-app.yaml        # Argo CD root Application -> deployments/apps
 ├── apps/                    # one Argo CD Application per app
 │   └── inventory-system.yaml
-└── workloads/               # the Kubernetes manifests (Kustomize)
+└── workloads/               # one Helm chart per app
     └── inventory-system/
-        ├── base/            # Deployment and Service, environment-neutral
-        └── overlays/
-            └── local/       # image tag and settings for the local cluster
+        ├── Chart.yaml
+        ├── values.yaml      # image, replicas, port and non-secret settings
+        └── templates/
+            ├── deployment.yaml
+            ├── service.yaml
+            └── configmap.yaml   # non-secret settings from values.yaml
 ```
 
 ## Start a local cluster
@@ -43,14 +46,16 @@ Toolkit's `main` branch, so push a change there to see it sync.
 ## Inventory-System
 
 The API runs from `ghcr.io/shoaiblatif22/inventory-system:latest`, the image the CI/CD
-template pushes after approval. Before it can start, give it its settings in a Secret, which
-is kept out of git:
+template pushes after approval. Change the image tag, replicas or settings in
+`workloads/inventory-system/values.yaml`. Non-secret settings go under `config:` and reach
+the pod through the ConfigMap. Secrets such as `DATABASE_URL` don't belong in a ConfigMap or
+in git, so the chart loads them from a Secret you create by hand (`existingSecret`):
 
 ```sh
 kubectl create namespace inventory-system
 kubectl -n inventory-system create secret generic inventory-system-env \
   --from-literal=DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/inventory'
-kubectl -n inventory-system port-forward svc/inventory-api 8000:80   # http://localhost:8000/health
+kubectl -n inventory-system port-forward svc/inventory-system-api 8000:80   # http://localhost:8000/health
 ```
 
 The example URL points at the Postgres from Inventory-System's `docker compose up`. Check
@@ -59,8 +64,8 @@ ghcr.io package is private, also add an image pull secret.
 
 ## Add an app
 
-1. Put its manifests in `workloads/<app>/base/` and its local settings in
-   `workloads/<app>/overlays/local/`.
+1. Copy `workloads/inventory-system/` to `workloads/<app>/`, then change `Chart.yaml`, the
+   templates and `values.yaml`.
 2. Copy `apps/inventory-system.yaml` to `apps/<app>.yaml` and change the name, path and
    namespace.
 3. Push to `main`; the root app picks it up.

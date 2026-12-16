@@ -8,7 +8,10 @@ spec:
   source:
     repoURL: https://github.com/shoaiblatif22/Toolkit.git
     targetRevision: main
-    path: deployments/workloads/inventory-system/overlays/local
+    path: deployments/workloads/inventory-system
+    helm:
+      valueFiles:
+        - values.yaml
   destination:
     server: https://kubernetes.default.svc
     namespace: inventory-system

@@ -7,4 +7,4 @@ Reusable building blocks for other repos.
 - [`ci-cd-templates`](ci-cd-templates/README.md): a reusable CI/CD pipeline (build, test,
   docker build, manually approved docker push).
 - [`deployments`](deployments/README.md): a local Argo CD testing area (kind cluster,
-  app-of-apps root, Kustomize workloads).
+  app-of-apps root, a Helm chart per app).

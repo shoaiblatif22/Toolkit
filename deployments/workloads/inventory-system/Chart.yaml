@@ -1,0 +1,6 @@
+apiVersion: v2
+name: inventory-system
+description: Inventory-System API for the local Argo CD test cluster
+type: application
+version: 0.1.0
+appVersion: latest

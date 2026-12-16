@@ -1,0 +1,26 @@
+# Settings for the Inventory-System chart. Argo CD renders the chart with this file.
+
+image:
+  repository: ghcr.io/shoaiblatif22/inventory-system
+  tag: latest        # pushed by the CI/CD template after approval
+  pullPolicy: Always
+
+replicaCount: 1
+
+service:
+  type: ClusterIP
+  port: 80
+
+containerPort: 8000
+
+# Non-secret settings, rendered into the ConfigMap and loaded as environment variables.
+config:
+  APP_ENV: development
+  API_HOST: 0.0.0.0
+  API_PORT: "8000"
+
+# Secret settings such as DATABASE_URL live in a Kubernetes Secret you create by hand
+# (see deployments/README.md), so they never land in git. Leave empty to skip it.
+existingSecret: inventory-system-env
+
+resources: {}
