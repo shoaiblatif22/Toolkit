@@ -48,17 +48,19 @@ Toolkit's `main` branch, so push a change there to see it sync.
 The API runs from `ghcr.io/shoaiblatif22/inventory-system:latest`, the image the CI/CD
 template pushes after approval. Change the image tag, replicas or settings in
 `workloads/inventory-system/values.yaml`. Non-secret settings go under `config:` and reach
-the pod through the ConfigMap. Secrets such as `DATABASE_URL` don't belong in a ConfigMap or
+the pod through the ConfigMap. Secrets such as the database URLs don't belong in a ConfigMap or
 in git, so the chart loads them from a Secret you create by hand (`existingSecret`):
 
 ```sh
 kubectl create namespace inventory-system
 kubectl -n inventory-system create secret generic inventory-system-env \
-  --from-literal=DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/inventory'
+  --from-literal=CATALOGUE_DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/catalogue' \
+  --from-literal=STOCK_DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/stock'
 kubectl -n inventory-system port-forward svc/inventory-system-api 8000:80   # http://localhost:8000/health
 ```
 
-The example URL points at the Postgres from Inventory-System's `docker compose up`. Check
+Each Inventory-System module has its own database, so the API needs both URLs. The example
+URLs point at the Postgres from Inventory-System's `docker compose up`. Check
 the host name for your Docker setup; `host.docker.internal` works on Docker Desktop. If the
 ghcr.io package is private, also add an image pull secret.
 
