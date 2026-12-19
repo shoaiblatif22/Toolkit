@@ -9,16 +9,20 @@ deployments/
 ├── bootstrap/               # applied by hand, once per cluster
 │   ├── kind-cluster.yaml    # local cluster definition
 │   └── root-app.yaml        # Argo CD root Application -> deployments/apps
-├── apps/                    # one Argo CD Application per app
+├── apps/                    # one Argo CD Application per app and environment
 │   └── inventory-system.yaml
 └── workloads/               # one Helm chart per app
     └── inventory-system/
         ├── Chart.yaml
-        ├── values.yaml      # image, replicas, port and non-secret settings
+        ├── values.yaml              # defaults every environment shares
+        ├── values-local.yaml        # kind: bundled Postgres, development mode
+        ├── values-production.yaml   # example real environment
         └── templates/
-            ├── deployment.yaml
+            ├── deployment.yaml   # API, with Flyway migrations as init containers
             ├── service.yaml
-            └── configmap.yaml   # non-secret settings from values.yaml
+            ├── configmap.yaml    # non-secret settings from values
+            ├── ingress.yaml      # off unless ingress.enabled
+            └── postgres.yaml     # local-only Postgres, off unless postgres.enabled
 ```
 
 ## Start a local cluster
@@ -45,24 +49,74 @@ Toolkit's `main` branch, so push a change there to see it sync.
 
 ## Inventory-System
 
-The API runs from `ghcr.io/shoaiblatif22/inventory-system:latest`, the image the CI/CD
-template pushes after approval. Change the image tag, replicas or settings in
-`workloads/inventory-system/values.yaml`. Non-secret settings go under `config:` and reach
-the pod through the ConfigMap. Secrets such as the database URLs don't belong in a ConfigMap or
-in git, so the chart loads them from a Secret you create by hand (`existingSecret`):
+The Argo CD app renders the chart with `values.yaml` and then `values-local.yaml`. Locally that
+gives you everything in the cluster, with nothing to create by hand:
+
+1. A Postgres StatefulSet, set up with Inventory-System's `app/database/init.sql` (the
+   `catalogue` and `stock` databases and the `inventory_api` login), plus a Secret with the
+   same public local passwords as Inventory-System's `compose.yaml`.
+2. Init containers in the API pod that run Flyway `migrate` on both databases, from the SQL
+   files baked into the app image, so the schema always matches the image you deploy. Flyway
+   locks each database, so several replicas starting at once is safe.
+3. The API and UI container (`ghcr.io/shoaiblatif22/inventory-system:latest`), checked by
+   `/health` (liveness) and `/ready` (readiness: both databases reachable).
 
 ```sh
-kubectl create namespace inventory-system
-kubectl -n inventory-system create secret generic inventory-system-env \
-  --from-literal=CATALOGUE_DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/catalogue' \
-  --from-literal=STOCK_DATABASE_URL='postgresql+psycopg://inventory_api:local-app@host.docker.internal/stock'
-kubectl -n inventory-system port-forward svc/inventory-system-api 8000:80   # http://localhost:8000/health
+kubectl -n inventory-system get pods                                        # wait for 1/1
+kubectl -n inventory-system port-forward svc/inventory-system-api 8000:80   # http://localhost:8000
 ```
 
-Each Inventory-System module has its own database, so the API needs both URLs. The example
-URLs point at the Postgres from Inventory-System's `docker compose up`. Check
-the host name for your Docker setup; `host.docker.internal` works on Docker Desktop. If the
-ghcr.io package is private, also add an image pull secret.
+To load the demo shop, pipe Inventory-System's seed into the database pod:
+
+```sh
+kubectl -n inventory-system exec -i inventory-system-postgres-0 -- \
+  psql -U postgres -d catalogue < app/database/seed/demo-shop.sql   # run from Inventory-System
+```
+
+The tag `latest` doesn't change the pod spec, so Argo CD won't restart pods for a new image.
+Run `kubectl -n inventory-system rollout restart deploy/inventory-system-api`, or pin a commit
+SHA tag (CI pushes one per run) in a values file and push.
+
+### Custom deployments
+
+Every setting lives in `values.yaml`; an environment file only lists what it changes.
+
+| Value | What it does |
+| --- | --- |
+| `image.registry`, `image.repository`, `image.tag`, `image.pullPolicy` | Which image to run. Pin a SHA tag outside local. |
+| `imagePullSecrets` | Pull secrets for a private registry, e.g. `[{name: ghcr-pull}]`. |
+| `replicaCount`, `resources` | Scale and CPU/memory requests and limits. |
+| `config` | Non-secret env vars (via the ConfigMap), e.g. `APP_ENV`. |
+| `env`, `envFrom` | Extra env vars or whole ConfigMaps/Secrets, in Kubernetes form. |
+| `existingSecret` | Your Secret with the database settings (keys below). |
+| `migrations.enabled`, `migrations.image` | Turn off or change the Flyway step. |
+| `ingress.*` | Serve on a host name through an ingress controller, optionally with TLS. |
+| `service.type`, `service.port` | How the API is exposed inside the cluster. |
+| `postgres.enabled` | The throwaway local database. Never in a real environment. |
+
+For a real environment, create the Secret by hand (it never goes in git), then add a values
+file and an Argo CD Application for it:
+
+```sh
+kubectl create namespace inventory-production
+kubectl -n inventory-production create secret generic inventory-system-env \
+  --from-literal=CATALOGUE_DATABASE_URL='postgresql+psycopg://inventory_api:<password>@<host>/catalogue' \
+  --from-literal=STOCK_DATABASE_URL='postgresql+psycopg://inventory_api:<password>@<host>/stock' \
+  --from-literal=CATALOGUE_FLYWAY_URL='jdbc:postgresql://<host>:5432/catalogue' \
+  --from-literal=STOCK_FLYWAY_URL='jdbc:postgresql://<host>:5432/stock' \
+  --from-literal=FLYWAY_USER='<schema owner>' --from-literal=FLYWAY_PASSWORD='<password>'
+```
+
+The database server must already have the roles and databases from `init.sql` (everything but
+its last block; create the `inventory_api` login with your own password). Then copy
+`apps/inventory-system.yaml` to `apps/inventory-production.yaml`, change `metadata.name` and
+`destination.namespace`, and set `valueFiles` to `values.yaml` and `values-production.yaml`
+(edit that file's tag, host and TLS secret first). Check what a values file renders with:
+
+```sh
+helm template inventory-system deployments/workloads/inventory-system \
+  -f deployments/workloads/inventory-system/values-production.yaml
+```
 
 ## Add an app
 

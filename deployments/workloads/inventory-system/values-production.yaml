@@ -1,0 +1,19 @@
+# Example for a real environment. Not used by any Argo CD Application yet: copy
+# apps/inventory-system.yaml and list this file under valueFiles to use it.
+image:
+  tag: 0123456789abcdef0123456789abcdef01234567   # pin a commit SHA pushed by CI
+  pullPolicy: IfNotPresent
+
+replicaCount: 2
+
+existingSecret: inventory-system-env   # points at your managed Postgres
+
+ingress:
+  enabled: true
+  className: nginx
+  host: inventory.example.com
+  tlsSecret: inventory-example-com-tls
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 512Mi}

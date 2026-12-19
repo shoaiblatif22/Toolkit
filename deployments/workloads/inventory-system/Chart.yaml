@@ -1,6 +1,6 @@
 apiVersion: v2
 name: inventory-system
-description: Inventory-System API for the local Argo CD test cluster
+description: Inventory-System API and UI, with Flyway migrations and an optional local Postgres
 type: application
-version: 0.1.0
+version: 0.2.0
 appVersion: latest
