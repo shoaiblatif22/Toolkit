@@ -1,26 +1,65 @@
-# Settings for the Inventory-System chart. Argo CD renders the chart with this file.
+# Defaults for the Inventory-System chart. Each environment layers its own values file on top
+# (values-local.yaml, values-production.yaml); a later file wins key by key.
 
 image:
-  repository: ghcr.io/shoaiblatif22/inventory-system
-  tag: latest        # pushed by the CI/CD template after approval
-  pullPolicy: Always
+  registry: ghcr.io
+  repository: shoaiblatif22/inventory-system
+  tag: latest          # CI pushes the commit SHA on every run, plus `latest` from main
+  pullPolicy: Always   # set IfNotPresent when you pin a SHA tag
+imagePullSecrets: []   # e.g. [{name: ghcr-pull}] if the ghcr.io package is private
 
 replicaCount: 1
+containerPort: 8000
 
 service:
   type: ClusterIP
   port: 80
 
-containerPort: 8000
+ingress:
+  enabled: false
+  className: ""        # e.g. nginx
+  host: inventory.example.com
+  tlsSecret: ""        # name of a TLS Secret for the host; empty serves plain HTTP
+  annotations: {}
 
-# Non-secret settings, rendered into the ConfigMap and loaded as environment variables.
+# Non-secret settings, rendered into the ConfigMap. API_HOST and API_PORT are set for you.
 config:
-  APP_ENV: development
-  API_HOST: 0.0.0.0
-  API_PORT: "8000"
+  APP_ENV: production
 
-# Secret settings such as DATABASE_URL live in a Kubernetes Secret you create by hand
-# (see deployments/README.md), so they never land in git. Leave empty to skip it.
+# Extra container env, in Kubernetes form, for anything config: can't express (valueFrom etc.).
+env: []
+# Extra whole ConfigMaps or Secrets to load, e.g. [{secretRef: {name: my-extra-secret}}].
+envFrom: []
+
+# Hand-made Secret with the database settings, so they never land in git. Keys:
+#   CATALOGUE_DATABASE_URL, STOCK_DATABASE_URL   the API's logins (postgresql+psycopg://...)
+#   CATALOGUE_FLYWAY_URL, STOCK_FLYWAY_URL       jdbc:postgresql://host:5432/<db> for Flyway
+#   FLYWAY_USER, FLYWAY_PASSWORD                 a login that owns the schema
+# Leave empty only with postgres.enabled, which makes its own.
 existingSecret: inventory-system-env
 
+# Flyway migrates both module databases in init containers before the API starts.
+migrations:
+  enabled: true
+  image:
+    registry: docker.io
+    repository: flyway/flyway
+    tag: "11"
+
+# The API image refuses to run as root; keep these.
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  allowPrivilegeEscalation: false
+
 resources: {}
+
+# A throwaway Postgres in the cluster, for local testing only (public passwords).
+postgres:
+  enabled: false
+  image:
+    registry: mirror.gcr.io   # Docker Hub's mirror, avoids its pull limits
+    repository: library/postgres
+    tag: "18"
+  storage: 1Gi

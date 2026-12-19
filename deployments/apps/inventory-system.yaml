@@ -12,6 +12,7 @@ spec:
     helm:
       valueFiles:
         - values.yaml
+        - values-local.yaml   # bundled Postgres; swap for your environment's file
   destination:
     server: https://kubernetes.default.svc
     namespace: inventory-system

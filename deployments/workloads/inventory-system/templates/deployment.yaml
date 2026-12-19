@@ -1,3 +1,4 @@
+{{- $secret := include "inventory-system.secretName" . }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -19,28 +20,82 @@ spec:
         # Restart the pods when the ConfigMap changes.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if .Values.migrations.enabled }}
+      # Migrations run before the API starts, from the SQL files baked into the same image, so
+      # the schema always matches the code. Flyway locks the database, so replicas can't clash.
+      initContainers:
+        - name: copy-migrations
+          image: {{ include "inventory-system.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [cp, -r, /app/app/database/catalogue, /app/app/database/stock, /migrations/]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+        {{- range list "catalogue" "stock" }}
+        - name: migrate-{{ . }}
+          image: {{ include "inventory-system.image" $.Values.migrations.image }}
+          args: [migrate]
+          env:
+            - name: FLYWAY_URL
+              valueFrom:
+                secretKeyRef: {name: {{ $secret }}, key: {{ upper . }}_FLYWAY_URL}
+            - name: FLYWAY_USER
+              valueFrom:
+                secretKeyRef: {name: {{ $secret }}, key: FLYWAY_USER}
+            - name: FLYWAY_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ $secret }}, key: FLYWAY_PASSWORD}
+            - name: FLYWAY_LOCATIONS
+              value: filesystem:/migrations/{{ . }}
+            - name: FLYWAY_CONNECT_RETRIES
+              value: "30"  # wait for the database to come up
+          volumeMounts:
+            - name: migrations
+              mountPath: /migrations
+              readOnly: true
+        {{- end }}
+      volumes:
+        - name: migrations
+          emptyDir: {}
+      {{- end }}
       containers:
         - name: api
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          image: {{ include "inventory-system.image" .Values.image }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [python, -m, app]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
           envFrom:
             - configMapRef:
                 name: {{ .Release.Name }}-config
-            {{- with .Values.existingSecret }}
-            - secretRef:
-                name: {{ . }}
+            {{- with .Values.envFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          env:
+            - name: CATALOGUE_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ $secret }}, key: CATALOGUE_DATABASE_URL}
+            - name: STOCK_DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: {{ $secret }}, key: STOCK_DATABASE_URL}
+            {{- with .Values.env }}
+            {{- toYaml . | nindent 12 }}
             {{- end }}
           ports:
             - name: http
               containerPort: {{ .Values.containerPort }}
-          readinessProbe:
-            httpGet:
-              path: /health
-              port: http
           livenessProbe:
             httpGet:
               path: /health
+              port: http
+          readinessProbe:  # 503 until both module databases answer
+            httpGet:
+              path: /ready
               port: http
           resources:
             {{- toYaml .Values.resources | nindent 12 }}

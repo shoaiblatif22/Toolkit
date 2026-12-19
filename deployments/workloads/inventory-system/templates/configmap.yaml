@@ -5,6 +5,8 @@ metadata:
   labels:
     {{- include "inventory-system.labels" . | nindent 4 }}
 data:
+  API_HOST: 0.0.0.0
+  API_PORT: {{ .Values.containerPort | quote }}
   {{- range $key, $value := .Values.config }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}

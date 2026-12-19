@@ -1,0 +1,97 @@
+{{- if .Values.postgres.enabled }}
+# Local-only Postgres. Its passwords are the public ones from Inventory-System's compose.yaml
+# and app/database/init.sql. Use an external database and existingSecret anywhere else.
+{{- $host := printf "%s-postgres" .Release.Name }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ .Release.Name }}-env
+  labels:
+    {{- include "inventory-system.labels" . | nindent 4 }}
+stringData:
+  CATALOGUE_DATABASE_URL: postgresql+psycopg://inventory_api:local-app@{{ $host }}/catalogue
+  STOCK_DATABASE_URL: postgresql+psycopg://inventory_api:local-app@{{ $host }}/stock
+  CATALOGUE_FLYWAY_URL: jdbc:postgresql://{{ $host }}/catalogue
+  STOCK_FLYWAY_URL: jdbc:postgresql://{{ $host }}/stock
+  FLYWAY_USER: postgres
+  FLYWAY_PASSWORD: local-postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $host }}
+  labels:
+    {{- include "inventory-system.labels" . | nindent 4 }}
+spec:
+  selector:
+    {{- include "inventory-system.labels" . | nindent 4 }}
+    app.kubernetes.io/component: postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $host }}
+  labels:
+    {{- include "inventory-system.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ $host }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "inventory-system.labels" . | nindent 6 }}
+      app.kubernetes.io/component: postgres
+  template:
+    metadata:
+      labels:
+        {{- include "inventory-system.labels" . | nindent 8 }}
+        app.kubernetes.io/component: postgres
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        # init.sql (roles plus the catalogue and stock databases) ships in the app image.
+        - name: copy-init-sql
+          image: {{ include "inventory-system.image" .Values.image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [cp, /app/app/database/init.sql, /initdb/]
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: initdb
+              mountPath: /initdb
+      containers:
+        - name: postgres
+          image: {{ include "inventory-system.image" .Values.postgres.image }}
+          env:
+            - name: POSTGRES_PASSWORD
+              value: local-postgres
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, postgres, -d, stock]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql
+            - name: initdb
+              mountPath: /docker-entrypoint-initdb.d
+              readOnly: true
+      volumes:
+        - name: initdb
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}
+{{- end }}
