@@ -2,8 +2,12 @@ apiVersion: v2
 name: tempo
 description: Tempo trace storage. Wraps the upstream tempo chart with Toolkit's values.
 type: application
-version: 0.1.0
+version: 0.2.0
 dependencies:
+  # Pinned: Tempo 2.8 and later (all 3.x) need an x86-64-v2 CPU and exit with "This program can
+  # only be run on AMD64 processors with v2 microarchitecture support" on older or generic virtual
+  # CPUs. Chart 1.22.0 (grafana/helm-charts) is the last for Tempo 2.7; the image tag is set in
+  # values.yaml. Move back to grafana-community/tempo 3.x once the host CPU supports v2.
   - name: tempo
-    version: 3.2.2
-    repository: https://grafana-community.github.io/helm-charts
+    version: 1.22.0
+    repository: https://grafana.github.io/helm-charts

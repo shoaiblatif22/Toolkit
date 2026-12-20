@@ -153,7 +153,7 @@ every other pod's stdout ---------> Alloy --logs--> Loki
 | Component | Chart | What it does |
 | --- | --- | --- |
 | Alloy | `grafana/alloy` | The one collector. Receives OTLP on `alloy.alloy:4317` (gRPC) and `:4318` (HTTP), and tails the stdout of every pod. |
-| Tempo | `grafana-community/tempo` | Stores traces (24 hours, local disk). |
+| Tempo | `grafana/tempo` 1.22.0 (Tempo 2.7.2) | Stores traces (24 hours, local disk). Pinned because Tempo 2.8+ needs an x86-64-v2 CPU; see `helm/tempo/Chart.yaml`. |
 | Loki | `grafana-community/loki` | Stores logs (3 days, single binary on local disk). OTLP attributes such as `trace_id` are kept as structured metadata. |
 | Prometheus | `prometheus-community/prometheus` | Scrapes the cluster and receives the apps' OTLP metrics that Alloy remote-writes (3 days). |
 | Grafana | `grafana-community/grafana` | Prometheus, Loki and Tempo set up as data sources and linked: a trace opens its logs, a log line opens its trace. Ships an Inventory-System dashboard in the Toolkit folder. |
