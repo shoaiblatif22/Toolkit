@@ -1,4 +1,4 @@
-# Local test cluster: kind create cluster --config deployments/bootstrap/kind-cluster.yaml
+# Local test cluster: kind create cluster --config deployments/kind-cluster.yaml
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: toolkit

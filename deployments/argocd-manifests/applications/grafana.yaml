@@ -1,20 +1,20 @@
-# Prometheus from its upstream Helm chart, with Toolkit's values from
-# deployments/workloads/observability/prometheus/values.yaml.
+# Grafana from its upstream Helm chart, with Toolkit's values from
+# deployments/apps/grafana/values.yaml.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: prometheus
+  name: grafana
   namespace: argocd
 spec:
   project: default
   sources:
-    - repoURL: https://prometheus-community.github.io/helm-charts
-      chart: prometheus
-      targetRevision: 31.3.1
+    - repoURL: https://grafana-community.github.io/helm-charts
+      chart: grafana
+      targetRevision: 15.5.0
       helm:
-        releaseName: prometheus
+        releaseName: grafana
         valueFiles:
-          - $values/deployments/workloads/observability/prometheus/values.yaml
+          - $values/deployments/apps/grafana/values.yaml
     - repoURL: https://github.com/shoaiblatif22/Toolkit.git
       targetRevision: main
       ref: values
