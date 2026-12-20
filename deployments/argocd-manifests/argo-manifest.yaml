@@ -1,6 +1,6 @@
 # App of apps: this root Application syncs every child Application in
 # deployments/argocd-manifests/applications, and each child deploys one folder of deployments/apps.
-# Apply once after installing Argo CD: kubectl apply -f deployments/argocd-manifests/root-app.yaml
+# Apply once after installing Argo CD: kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

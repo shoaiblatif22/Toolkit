@@ -8,7 +8,7 @@ using the app-of-apps pattern: one root Application syncs every child Applicatio
 deployments/
 ├── kind-cluster.yaml            # local cluster definition
 ├── argocd-manifests/            # everything Argo CD reads
-│   ├── root-app.yaml            # app of apps, applied by hand once per cluster
+│   ├── argo-manifest.yaml       # root app of apps, applied by hand once per cluster
 │   └── applications/            # one child Application per app (and environment)
 │       ├── inventory-system.yaml
 │       └── prometheus.yaml, grafana.yaml, loki.yaml, tempo.yaml, alloy.yaml
@@ -29,7 +29,7 @@ deployments/
 ```
 
 ```
-root (argocd-manifests/root-app.yaml)
+root (argocd-manifests/argo-manifest.yaml)
  └── argocd-manifests/applications/*.yaml
       ├── inventory-system -> apps/inventory-system (Helm chart in this repo)
       └── alloy, grafana, loki, prometheus, tempo -> upstream chart + apps/<app>/values.yaml
@@ -44,7 +44,7 @@ kind create cluster --config deployments/kind-cluster.yaml
 kubectl create namespace argocd
 kubectl apply -n argocd --server-side -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 kubectl -n argocd rollout status deploy/argocd-server
-kubectl apply -f deployments/argocd-manifests/root-app.yaml
+kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 ```
 
 Open the Argo CD UI:
@@ -188,5 +188,5 @@ Before this layout the root app watched `deployments/apps/`. A cluster bootstrap
 the root right after pulling this change:
 
 ```sh
-kubectl apply -f deployments/argocd-manifests/root-app.yaml
+kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 ```
