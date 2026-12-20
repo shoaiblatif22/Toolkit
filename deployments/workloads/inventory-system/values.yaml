@@ -26,6 +26,14 @@ ingress:
 config:
   APP_ENV: production
 
+# OpenTelemetry: the API sends traces, metrics and logs over OTLP (HTTP) to this collector,
+# the Alloy in deployments/workloads/observability. Empty turns exporting off; logs then only
+# go to stdout, which Alloy still collects from the pod.
+telemetry:
+  otlpEndpoint: http://alloy.observability.svc.cluster.local:4318
+  serviceName: inventory-system
+  logLevel: INFO
+
 # Extra container env, in Kubernetes form, for anything config: can't express (valueFrom etc.).
 env: []
 # Extra whole ConfigMaps or Secrets to load, e.g. [{secretRef: {name: my-extra-secret}}].

@@ -7,6 +7,11 @@ metadata:
 data:
   API_HOST: 0.0.0.0
   API_PORT: {{ .Values.containerPort | quote }}
+  LOG_LEVEL: {{ .Values.telemetry.logLevel | quote }}
+  OTEL_SERVICE_NAME: {{ .Values.telemetry.serviceName | quote }}
+  {{- with .Values.telemetry.otlpEndpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ . | quote }}
+  {{- end }}
   {{- range $key, $value := .Values.config }}
   {{ $key }}: {{ $value | quote }}
   {{- end }}

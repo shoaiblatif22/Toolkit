@@ -1,0 +1,19 @@
+# Prometheus: the server only, for a local kind cluster.
+# Upstream chart: prometheus-community/prometheus. It scrapes the cluster with the chart's
+# default jobs and accepts the app's metrics that Alloy remote-writes to /api/v1/write.
+server:
+  extraFlags:
+    - web.enable-lifecycle
+    - web.enable-remote-write-receiver
+  retention: 3d
+  persistentVolume:
+    size: 2Gi
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 1Gi}
+
+# Off to keep the stack small: turn any on if you need it.
+alertmanager: {enabled: false}
+kube-state-metrics: {enabled: false}
+prometheus-node-exporter: {enabled: false}
+prometheus-pushgateway: {enabled: false}

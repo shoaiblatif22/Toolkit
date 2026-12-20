@@ -10,8 +10,11 @@ deployments/
 │   ├── kind-cluster.yaml    # local cluster definition
 │   └── root-app.yaml        # Argo CD root Application -> deployments/apps
 ├── apps/                    # one Argo CD Application per app and environment
-│   └── inventory-system.yaml
+│   ├── inventory-system.yaml
+│   └── prometheus.yaml, grafana.yaml, loki.yaml, tempo.yaml, alloy.yaml
 └── workloads/               # one Helm chart per app
+    ├── observability/       # values for the upstream observability charts
+    │   └── <component>/values.yaml
     └── inventory-system/
         ├── Chart.yaml
         ├── values.yaml              # defaults every environment shares
@@ -93,6 +96,7 @@ Every setting lives in `values.yaml`; an environment file only lists what it cha
 | `ingress.*` | Serve on a host name through an ingress controller, optionally with TLS. |
 | `service.type`, `service.port` | How the API is exposed inside the cluster. |
 | `postgres.enabled` | The throwaway local database. Never in a real environment. |
+| `telemetry.otlpEndpoint`, `telemetry.serviceName`, `telemetry.logLevel` | Where the API sends OpenTelemetry traces, metrics and logs (Alloy by default; empty turns it off), its service name and log level. |
 
 For a real environment, create the Secret by hand (it never goes in git), then add a values
 file and an Argo CD Application for it:
@@ -117,6 +121,48 @@ its last block; create the `inventory_api` login with your own password). Then c
 helm template inventory-system deployments/workloads/inventory-system \
   -f deployments/workloads/inventory-system/values-production.yaml
 ```
+
+## Observability
+
+Logs, traces and metrics for everything in the cluster, in the `observability` namespace. Each
+component is an Argo CD Application that installs the upstream Helm chart with Toolkit's
+`workloads/observability/<component>/values.yaml`, sized for one kind node.
+
+```
+app (OpenTelemetry SDK) --OTLP--> Alloy --traces--> Tempo   --+
+                                        --logs----> Loki    --+--> Grafana
+                                        --metrics-> Prometheus+
+every other pod's stdout ---------> Alloy --logs--> Loki
+```
+
+| Component | Chart | What it does |
+| --- | --- | --- |
+| Alloy | `grafana/alloy` | The one collector. Receives OTLP on `alloy.observability:4317` (gRPC) and `:4318` (HTTP), and tails the stdout of every pod. |
+| Tempo | `grafana-community/tempo` | Stores traces (24 hours, local disk). |
+| Loki | `grafana-community/loki` | Stores logs (3 days, single binary on local disk). OTLP attributes such as `trace_id` are kept as structured metadata. |
+| Prometheus | `prometheus-community/prometheus` | Scrapes the cluster and receives the apps' OTLP metrics that Alloy remote-writes (3 days). |
+| Grafana | `grafana-community/grafana` | Prometheus, Loki and Tempo set up as data sources and linked: a trace opens its logs, a log line opens its trace. Ships an Inventory-System dashboard in the Toolkit folder. |
+
+Open Grafana:
+
+```sh
+kubectl -n observability port-forward svc/grafana 3000:80   # http://localhost:3000
+```
+
+Sign in as `admin` with the public local password `local-grafana` (set in
+`workloads/observability/grafana/values.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
+(`{service_name="inventory-system"}` for the app, `{namespace="argocd"}` for a namespace's pods).
+
+To send an app's telemetry, point its OpenTelemetry SDK at
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy.observability.svc.cluster.local:4318`. If it sends its
+logs that way too, give its pods the annotation `observability.toolkit/logs: otlp` so Alloy
+doesn't also collect them from stdout. The Inventory-System chart does both (`telemetry.*`
+values).
+
+Storage is small and local, and nothing is highly available: this is for testing, not a
+production setup. Images come from Docker Hub and quay.io; a kind cluster on your own machine
+stays well inside Docker Hub's anonymous pull limit. To upgrade a component, bump
+`targetRevision` in its `apps/` file.
 
 ## Add an app
 
