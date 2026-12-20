@@ -192,11 +192,11 @@ dependency `version` in its `Chart.yaml`.
 ## Moving from the earlier layouts
 
 Earlier layouts used a root Application named `root` (observability in one `observability`
-namespace) or an ApplicationSet named `toolkit`. On a cluster bootstrapped from them, remove the
+namespace) or `toolkit`, or an ApplicationSet named `toolkit`. On a cluster bootstrapped from them, remove the
 old root, then apply the new one; it takes over the app Applications, which keep their names:
 
 ```sh
-kubectl -n argocd delete application root --ignore-not-found
+kubectl -n argocd delete application root toolkit --ignore-not-found
 kubectl -n argocd delete applicationset toolkit --cascade=orphan --ignore-not-found
 kubectl delete namespace observability --ignore-not-found
 kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
