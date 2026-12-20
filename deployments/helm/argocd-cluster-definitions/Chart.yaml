@@ -1,0 +1,5 @@
+apiVersion: v2
+name: argocd-cluster-definitions
+description: Argo CD Applications for each Toolkit cluster (app of apps). clusters/<cluster>.yaml lists the apps a cluster runs.
+type: application
+version: 0.1.0

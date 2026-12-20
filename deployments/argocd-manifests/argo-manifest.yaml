@@ -1,43 +1,25 @@
-# App of apps for the Toolkit cluster. Apply once after installing Argo CD:
+# Root app of apps. Apply once after installing Argo CD:
 #   kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
-# It creates one Argo CD Application per folder in deployments/helm/ (a new folder becomes a new
-# app on the next sync), deploys that folder's chart with values.yaml and values/local.yaml, into
-# a namespace named after the folder.
+# It deploys the cluster definition in deployments/helm/argocd-cluster-definitions, which
+# creates one Application per app listed in clusters/local.yaml.
 apiVersion: argoproj.io/v1alpha1
-kind: ApplicationSet
+kind: Application
 metadata:
   name: toolkit
   namespace: argocd
 spec:
-  goTemplate: true
-  goTemplateOptions: ["missingkey=error"]
-  generators:
-    - git:
-        repoURL: https://github.com/shoaiblatif22/Toolkit.git
-        revision: main
-        directories:
-          - path: deployments/helm/*
-  template:
-    metadata:
-      name: "{{ .path.basename }}"
-    spec:
-      project: default
-      source:
-        repoURL: https://github.com/shoaiblatif22/Toolkit.git
-        targetRevision: main
-        path: "{{ .path.path }}"
-        helm:
-          releaseName: "{{ .path.basename }}"
-          valueFiles:
-            - values.yaml
-            - values/local.yaml
-          ignoreMissingValueFiles: true
-      destination:
-        server: https://kubernetes.default.svc
-        namespace: "{{ .path.basename }}"
-      syncPolicy:
-        automated:
-          prune: true
-          selfHeal: true
-        syncOptions:
-          - CreateNamespace=true
+  destination:
+    namespace: argocd
+    server: https://kubernetes.default.svc
+  source:
+    path: deployments/helm/argocd-cluster-definitions
+    repoURL: https://github.com/shoaiblatif22/Toolkit.git
+    targetRevision: HEAD
+    helm:
+      valueFiles:
+        - clusters/local.yaml
+  project: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

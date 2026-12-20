@@ -1,16 +1,26 @@
 # Deployments
 
 A local testing area for deploying apps to Kubernetes with [Argo CD](https://argo-cd.readthedocs.io/),
-using the app-of-apps pattern. `argocd-manifests/argo-manifest.yaml` is the only Argo CD file:
-an ApplicationSet that turns every folder in `helm/` into an Argo CD Application, deployed into a
-namespace named after the folder.
+using the app-of-apps pattern:
+
+1. `argocd-manifests/argo-manifest.yaml` is the root Application, applied once. It deploys the
+   `helm/argocd-cluster-definitions` chart with `clusters/local.yaml`.
+2. That chart renders one Argo CD Application per app the cluster file lists.
+3. Each of those deploys `helm/<app>` into a namespace named after it.
 
 ```
 deployments/
 ├── kind-cluster.yaml               # local cluster definition
 ├── argocd-manifests/
-│   └── argo-manifest.yaml          # app of apps: one Application per helm/<app>, applied once
+│   └── argo-manifest.yaml          # root Application, applied once
 └── helm/                           # one Helm chart per app
+    ├── argocd-cluster-definitions/ # the app of apps
+    │   ├── Chart.yaml
+    │   ├── values.yaml             # defaults for every Application (repo, revision, sync policy)
+    │   ├── clusters/
+    │   │   └── local.yaml          # the apps the local kind cluster runs
+    │   └── templates/
+    │       └── applications.yaml   # one Application per listed app
     ├── inventory-system/           # our own chart
     │   ├── Chart.yaml
     │   ├── values.yaml             # defaults every environment shares
@@ -29,8 +39,8 @@ deployments/
         └── values/local.yaml       # kind: sizes, local password
 ```
 
-Each app is deployed with `values.yaml` and then `values/local.yaml`; a later file wins key by
-key. The upstream charts need no `templates/`: Argo CD runs `helm dependency build` and
+Each app is deployed with `values.yaml` and then `values/local.yaml` (set in
+`clusters/local.yaml`); a later file wins key by key. The upstream charts need no `templates/`: Argo CD runs `helm dependency build` and
 renders them from their own repositories (`charts/` and `Chart.lock` are git-ignored).
 
 ## Start a local cluster
@@ -118,9 +128,9 @@ kubectl -n inventory-production create secret generic inventory-system-env \
 
 The database server must already have the roles and databases from `init.sql` (everything but
 its last block; create the `inventory_api` login with your own password). Edit
-`values/production.yaml` (tag, host, TLS secret), then point that cluster's Argo CD at it: a copy
-of `argo-manifest.yaml` whose `valueFiles` list `values/production.yaml` instead of
-`values/local.yaml`. Check what a values file renders with:
+`values/production.yaml` (tag, host, TLS secret), then add `clusters/production.yaml` listing
+`inventory-system` with `valueFiles: [values.yaml, values/production.yaml]`, and point that
+cluster's copy of `argo-manifest.yaml` at it. Check what a values file renders with:
 
 ```sh
 helm template inventory-system deployments/helm/inventory-system \
@@ -175,16 +185,19 @@ dependency `version` in its `Chart.yaml`.
    `helm/inventory-system/` for your own chart (with `templates/`), or `helm/grafana/` to wrap an
    upstream chart (no `templates/`: list it under `dependencies` and put its settings under its
    name).
-2. Push to `main`. `argo-manifest.yaml` creates the Application `<app>` in namespace `<app>`.
+2. List it under `applications` in `helm/argocd-cluster-definitions/clusters/local.yaml`
+   (`- name: <app>`; set `namespace` to deploy somewhere other than a namespace named `<app>`).
+3. Push to `main`; the root app creates the Application.
 
 ## Moving from the earlier layouts
 
-Earlier layouts had a root Application named `root` and one Application file per app, and ran
-the observability stack in one `observability` namespace. On a cluster bootstrapped from them,
-remove the old Applications and namespace, then apply the ApplicationSet:
+Earlier layouts used a root Application named `root` (observability in one `observability`
+namespace) or an ApplicationSet named `toolkit`. On a cluster bootstrapped from them, remove the
+old root, then apply the new one; it takes over the app Applications, which keep their names:
 
 ```sh
-kubectl -n argocd delete application root alloy grafana loki prometheus tempo inventory-system
-kubectl delete namespace observability
+kubectl -n argocd delete application root --ignore-not-found
+kubectl -n argocd delete applicationset toolkit --cascade=orphan --ignore-not-found
+kubectl delete namespace observability --ignore-not-found
 kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 ```
