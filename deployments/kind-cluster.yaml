@@ -1,6 +1,15 @@
 # Local test cluster: kind create cluster --config deployments/kind-cluster.yaml
+# Port mappings publish NodePort services on this machine (on every interface, so also on a VM's
+# own IP). Changing them needs the cluster recreated: kind delete cluster --name toolkit.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
 name: toolkit
 nodes:
   - role: control-plane
+    extraPortMappings:
+      - containerPort: 30443   # Argo CD UI (NodePort set in deployments/README.md)
+        hostPort: 8443
+      - containerPort: 30300   # Grafana (helm/grafana/values/local.yaml)
+        hostPort: 3000
+      - containerPort: 30800   # Inventory-System API and back office (helm/inventory-system/values/local.yaml)
+        hostPort: 8000

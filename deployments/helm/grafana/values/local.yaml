@@ -3,6 +3,10 @@ grafana:
   # A public password, like the local Postgres: the chart's random default changes on every
   # Argo CD render. Anywhere real, set admin.existingSecret instead.
   adminPassword: local-grafana
+  # Reachable at http://localhost:3000 through kind-cluster.yaml's port mapping.
+  service:
+    type: NodePort
+    nodePort: 30300
   resources:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {memory: 512Mi}

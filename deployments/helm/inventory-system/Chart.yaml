@@ -2,5 +2,5 @@ apiVersion: v2
 name: inventory-system
 description: Inventory-System API and UI, with Flyway migrations and an optional local Postgres
 type: application
-version: 0.3.0
+version: 0.4.0
 appVersion: latest

@@ -7,3 +7,8 @@ postgres:
 config:
   APP_ENV: development
   DEV_ORGANISATION_ID: 00000000-0000-4000-8000-00000000d3e0
+
+# Reachable at http://localhost:8000 through kind-cluster.yaml's port mapping.
+service:
+  type: NodePort
+  nodePort: 30800
