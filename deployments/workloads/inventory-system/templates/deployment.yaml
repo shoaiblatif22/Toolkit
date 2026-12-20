@@ -19,6 +19,10 @@ spec:
       annotations:
         # Restart the pods when the ConfigMap changes.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.telemetry.otlpEndpoint }}
+        # Logs already go to Alloy over OTLP; this stops Alloy also collecting them from stdout.
+        observability.toolkit/logs: otlp
+        {{- end }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -83,6 +87,13 @@ spec:
             - name: STOCK_DATABASE_URL
               valueFrom:
                 secretKeyRef: {name: {{ $secret }}, key: STOCK_DATABASE_URL}
+            # Tags every trace, metric and log with where it came from.
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: POD_NAMESPACE
+              valueFrom: {fieldRef: {fieldPath: metadata.namespace}}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),deployment.environment.name={{ .Values.config.APP_ENV | default "production" }}
             {{- with .Values.env }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
