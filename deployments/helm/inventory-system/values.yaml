@@ -27,7 +27,7 @@ config:
   APP_ENV: production
 
 # OpenTelemetry: the API sends traces, metrics and logs over OTLP (HTTP) to this collector,
-# the Alloy in deployments/apps/alloy. Empty turns exporting off; logs then only
+# the Alloy in deployments/helm/alloy. Empty turns exporting off; logs then only
 # go to stdout, which Alloy still collects from the pod.
 telemetry:
   otlpEndpoint: http://alloy.observability.svc.cluster.local:4318

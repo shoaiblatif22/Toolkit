@@ -1,5 +1,5 @@
 # Grafana from its upstream Helm chart, with Toolkit's values from
-# deployments/apps/grafana/values.yaml.
+# deployments/helm/grafana/values.yaml.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -14,7 +14,7 @@ spec:
       helm:
         releaseName: grafana
         valueFiles:
-          - $values/deployments/apps/grafana/values.yaml
+          - $values/deployments/helm/grafana/values.yaml
     - repoURL: https://github.com/shoaiblatif22/Toolkit.git
       targetRevision: main
       ref: values
