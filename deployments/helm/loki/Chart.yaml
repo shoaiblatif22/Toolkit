@@ -1,0 +1,9 @@
+apiVersion: v2
+name: loki
+description: Loki log storage. Wraps the upstream loki chart with Toolkit's values.
+type: application
+version: 0.1.0
+dependencies:
+  - name: loki
+    version: 22.6.0
+    repository: https://grafana-community.github.io/helm-charts

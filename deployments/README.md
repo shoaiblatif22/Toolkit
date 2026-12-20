@@ -1,39 +1,37 @@
 # Deployments
 
 A local testing area for deploying apps to Kubernetes with [Argo CD](https://argo-cd.readthedocs.io/),
-using the app-of-apps pattern: one root Application syncs every child Application in
-`argocd-manifests/applications/`, and each child deploys one folder of `helm/`.
+using the app-of-apps pattern. `argocd-manifests/argo-manifest.yaml` is the only Argo CD file:
+an ApplicationSet that turns every folder in `helm/` into an Argo CD Application, deployed into a
+namespace named after the folder.
 
 ```
 deployments/
-├── kind-cluster.yaml            # local cluster definition
-├── argocd-manifests/            # everything Argo CD reads
-│   ├── argo-manifest.yaml       # root app of apps, applied by hand once per cluster
-│   └── applications/            # one child Application per app (and environment)
-│       ├── inventory-system.yaml
-│       └── prometheus.yaml, grafana.yaml, loki.yaml, tempo.yaml, alloy.yaml
-└── helm/                        # one folder per app: its chart or upstream chart values
-    ├── inventory-system/        # our Helm chart
+├── kind-cluster.yaml               # local cluster definition
+├── argocd-manifests/
+│   └── argo-manifest.yaml          # app of apps: one Application per helm/<app>, applied once
+└── helm/                           # one Helm chart per app
+    ├── inventory-system/           # our own chart
     │   ├── Chart.yaml
-    │   ├── values.yaml              # defaults every environment shares
-    │   ├── values-local.yaml        # kind: bundled Postgres, development mode
-    │   ├── values-production.yaml   # example real environment
+    │   ├── values.yaml             # defaults every environment shares
+    │   ├── values/
+    │   │   ├── local.yaml          # kind: bundled Postgres, development mode (deployed)
+    │   │   └── production.yaml     # example real environment
     │   └── templates/
-    │       ├── deployment.yaml   # API, with Flyway migrations as init containers
+    │       ├── deployment.yaml     # API, with Flyway migrations as init containers
     │       ├── service.yaml
-    │       ├── configmap.yaml    # non-secret settings from values
-    │       ├── ingress.yaml      # off unless ingress.enabled
-    │       └── postgres.yaml     # local-only Postgres, off unless postgres.enabled
+    │       ├── configmap.yaml      # non-secret settings from values
+    │       ├── ingress.yaml        # off unless ingress.enabled
+    │       └── postgres.yaml       # local-only Postgres, off unless postgres.enabled
     └── alloy/, grafana/, loki/, prometheus/, tempo/
-        └── values.yaml          # our values for the upstream chart
+        ├── Chart.yaml              # wraps the upstream chart as a dependency
+        ├── values.yaml             # our settings, under the upstream chart's name
+        └── values/local.yaml       # kind: sizes, local password
 ```
 
-```
-root (argocd-manifests/argo-manifest.yaml)
- └── argocd-manifests/applications/*.yaml
-      ├── inventory-system -> helm/inventory-system (Helm chart in this repo)
-      └── alloy, grafana, loki, prometheus, tempo -> upstream chart + helm/<app>/values.yaml
-```
+Each app is deployed with `values.yaml` and then `values/local.yaml`; a later file wins key by
+key. The upstream charts need no `templates/`: Argo CD runs `helm dependency build` and
+renders them from their own repositories (`charts/` and `Chart.lock` are git-ignored).
 
 ## Start a local cluster
 
@@ -59,7 +57,7 @@ Toolkit's `main` branch, so push a change there to see it sync.
 
 ## Inventory-System
 
-The Argo CD app renders the chart with `values.yaml` and then `values-local.yaml`. Locally that
+The Argo CD app renders the chart with `values.yaml` and then `values/local.yaml`. Locally that
 gives you everything in the cluster, with nothing to create by hand:
 
 1. A Postgres StatefulSet, set up with Inventory-System's `app/database/init.sql` (the
@@ -105,8 +103,8 @@ Every setting lives in `values.yaml`; an environment file only lists what it cha
 | `postgres.enabled` | The throwaway local database. Never in a real environment. |
 | `telemetry.otlpEndpoint`, `telemetry.serviceName`, `telemetry.logLevel` | Where the API sends OpenTelemetry traces, metrics and logs (Alloy by default; empty turns it off), its service name and log level. |
 
-For a real environment, create the Secret by hand (it never goes in git), then add a values
-file and an Argo CD Application for it:
+For a real environment, create the Secret by hand (it never goes in git), then deploy with
+`values/production.yaml`:
 
 ```sh
 kubectl create namespace inventory-production
@@ -119,22 +117,21 @@ kubectl -n inventory-production create secret generic inventory-system-env \
 ```
 
 The database server must already have the roles and databases from `init.sql` (everything but
-its last block; create the `inventory_api` login with your own password). Then copy
-`argocd-manifests/applications/inventory-system.yaml` to
-`argocd-manifests/applications/inventory-production.yaml`, change `metadata.name` and
-`destination.namespace`, and set `valueFiles` to `values.yaml` and `values-production.yaml`
-(edit that file's tag, host and TLS secret first). Check what a values file renders with:
+its last block; create the `inventory_api` login with your own password). Edit
+`values/production.yaml` (tag, host, TLS secret), then point that cluster's Argo CD at it: a copy
+of `argo-manifest.yaml` whose `valueFiles` list `values/production.yaml` instead of
+`values/local.yaml`. Check what a values file renders with:
 
 ```sh
 helm template inventory-system deployments/helm/inventory-system \
-  -f deployments/helm/inventory-system/values-production.yaml
+  -f deployments/helm/inventory-system/values/production.yaml
 ```
 
 ## Observability
 
-Logs, traces and metrics for everything in the cluster, in the `observability` namespace. Each
-component is an Argo CD Application that installs the upstream Helm chart with Toolkit's
-`helm/<component>/values.yaml`, sized for one kind node.
+Logs, traces and metrics for everything in the cluster. Each component is a wrapper chart in
+`helm/<component>/` around the upstream chart, in its own namespace (`alloy`, `tempo`, `loki`,
+`prometheus`, `grafana`), sized for one kind node in `values/local.yaml`.
 
 ```
 app (OpenTelemetry SDK) --OTLP--> Alloy --traces--> Tempo   --+
@@ -145,7 +142,7 @@ every other pod's stdout ---------> Alloy --logs--> Loki
 
 | Component | Chart | What it does |
 | --- | --- | --- |
-| Alloy | `grafana/alloy` | The one collector. Receives OTLP on `alloy.observability:4317` (gRPC) and `:4318` (HTTP), and tails the stdout of every pod. |
+| Alloy | `grafana/alloy` | The one collector. Receives OTLP on `alloy.alloy:4317` (gRPC) and `:4318` (HTTP), and tails the stdout of every pod. |
 | Tempo | `grafana-community/tempo` | Stores traces (24 hours, local disk). |
 | Loki | `grafana-community/loki` | Stores logs (3 days, single binary on local disk). OTLP attributes such as `trace_id` are kept as structured metadata. |
 | Prometheus | `prometheus-community/prometheus` | Scrapes the cluster and receives the apps' OTLP metrics that Alloy remote-writes (3 days). |
@@ -154,39 +151,40 @@ every other pod's stdout ---------> Alloy --logs--> Loki
 Open Grafana:
 
 ```sh
-kubectl -n observability port-forward svc/grafana 3000:80   # http://localhost:3000
+kubectl -n grafana port-forward svc/grafana 3000:80   # http://localhost:3000
 ```
 
 Sign in as `admin` with the public local password `local-grafana` (set in
-`helm/grafana/values.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
+`helm/grafana/values/local.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
 (`{service_name="inventory-system"}` for the app, `{namespace="argocd"}` for a namespace's pods).
 
 To send an app's telemetry, point its OpenTelemetry SDK at
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy.observability.svc.cluster.local:4318`. If it sends its
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://alloy.alloy.svc.cluster.local:4318`. If it sends its
 logs that way too, give its pods the annotation `observability.toolkit/logs: otlp` so Alloy
 doesn't also collect them from stdout. The Inventory-System chart does both (`telemetry.*`
 values).
 
 Storage is small and local, and nothing is highly available: this is for testing, not a
 production setup. Images come from Docker Hub and quay.io; a kind cluster on your own machine
-stays well inside Docker Hub's anonymous pull limit. To upgrade a component, bump
-`targetRevision` in its `argocd-manifests/applications/` file.
+stays well inside Docker Hub's anonymous pull limit. To upgrade a component, bump the
+dependency `version` in its `Chart.yaml`.
 
 ## Add an app
 
-1. Add `helm/<app>/`: copy `helm/inventory-system/` for your own chart, or add just a
-   `values.yaml` for an upstream chart (like `helm/grafana/`).
-2. Copy `argocd-manifests/applications/inventory-system.yaml` (own chart) or `grafana.yaml`
-   (upstream chart) to `argocd-manifests/applications/<app>.yaml` and change the name, path or
-   chart, and namespace.
-3. Push to `main`; the root app picks it up.
+1. Add `helm/<app>/` with a `Chart.yaml`, `values.yaml` and `values/local.yaml`. Copy
+   `helm/inventory-system/` for your own chart (with `templates/`), or `helm/grafana/` to wrap an
+   upstream chart (no `templates/`: list it under `dependencies` and put its settings under its
+   name).
+2. Push to `main`. `argo-manifest.yaml` creates the Application `<app>` in namespace `<app>`.
 
-## Moving from the old layout
+## Moving from the earlier layouts
 
-Before this layout the root app watched `deployments/apps/`. A cluster bootstrapped from the old
-`bootstrap/root-app.yaml` would find no Applications there and prune its children, so re-apply
-the root right after pulling this change:
+Earlier layouts had a root Application named `root` and one Application file per app, and ran
+the observability stack in one `observability` namespace. On a cluster bootstrapped from them,
+remove the old Applications and namespace, then apply the ApplicationSet:
 
 ```sh
+kubectl -n argocd delete application root alloy grafana loki prometheus tempo inventory-system
+kubectl delete namespace observability
 kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 ```

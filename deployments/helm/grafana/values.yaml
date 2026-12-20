@@ -1,128 +1,124 @@
 # Grafana, with Prometheus, Loki and Tempo set up as data sources and linked to each other:
-# a trace opens its logs, a log line opens its trace. Upstream chart: grafana-community/grafana.
-# Local testing only: a public password, like the local Postgres. The chart's random default
-# changes on every Argo CD render. For a real cluster set admin.existingSecret instead.
-adminPassword: local-grafana
+# a trace opens its logs, a log line opens its trace. Wraps the upstream chart grafana-community/grafana.
+# Every setting for the upstream chart sits under `grafana:`. values/local.yaml overrides
+# these for the local kind cluster.
+grafana:
+  grafana.ini:
+    analytics:
+      reporting_enabled: false
+      check_for_updates: false
 
-grafana.ini:
-  analytics:
-    reporting_enabled: false
-    check_for_updates: false
+  persistence:
+    enabled: false   # dashboards and data sources come from this file; nothing to keep
+  testFramework:
+    enabled: false
 
-persistence:
-  enabled: false   # dashboards and data sources come from this file; nothing to keep
-testFramework:
-  enabled: false
-resources:
-  requests: {cpu: 50m, memory: 128Mi}
-  limits: {memory: 512Mi}
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+        - name: Prometheus
+          uid: prometheus
+          type: prometheus
+          url: http://prometheus-server.prometheus.svc.cluster.local
+          isDefault: true
+          jsonData:
+            exemplarTraceIdDestinations:
+              - name: trace_id
+                datasourceUid: tempo
+        - name: Loki
+          uid: loki
+          type: loki
+          url: http://loki.loki.svc.cluster.local:3100
+          jsonData:
+            derivedFields:
+              # OTLP logs keep the trace ID as structured metadata; this links it to Tempo.
+              - name: Trace
+                matcherType: label
+                matcherRegex: trace_id
+                datasourceUid: tempo
+                url: "$${__value.raw}"
+                urlDisplayLabel: Open trace
+              # Pod stdout lines written by app.telemetry-style formatters (trace_id=<hex>).
+              - name: TraceID
+                matcherRegex: "trace_id=(\\w{32})"
+                datasourceUid: tempo
+                url: "$${__value.raw}"
+                urlDisplayLabel: Open trace
+        - name: Tempo
+          uid: tempo
+          type: tempo
+          url: http://tempo.tempo.svc.cluster.local:3200
+          jsonData:
+            tracesToLogsV2:
+              datasourceUid: loki
+              spanStartTimeShift: -5m
+              spanEndTimeShift: 5m
+              tags:
+                - {key: service.name, value: service_name}
+              customQuery: true
+              query: '{$${__tags}} | trace_id="$${__trace.traceId}"'
+            tracesToMetrics:
+              datasourceUid: prometheus
+            nodeGraph:
+              enabled: true
+            lokiSearch:
+              datasourceUid: loki
 
-datasources:
-  datasources.yaml:
-    apiVersion: 1
-    datasources:
-      - name: Prometheus
-        uid: prometheus
-        type: prometheus
-        url: http://prometheus-server.observability.svc.cluster.local
-        isDefault: true
-        jsonData:
-          exemplarTraceIdDestinations:
-            - name: trace_id
-              datasourceUid: tempo
-      - name: Loki
-        uid: loki
-        type: loki
-        url: http://loki.observability.svc.cluster.local:3100
-        jsonData:
-          derivedFields:
-            # OTLP logs keep the trace ID as structured metadata; this links it to Tempo.
-            - name: Trace
-              matcherType: label
-              matcherRegex: trace_id
-              datasourceUid: tempo
-              url: "$${__value.raw}"
-              urlDisplayLabel: Open trace
-            # Pod stdout lines written by app.telemetry-style formatters (trace_id=<hex>).
-            - name: TraceID
-              matcherRegex: "trace_id=(\\w{32})"
-              datasourceUid: tempo
-              url: "$${__value.raw}"
-              urlDisplayLabel: Open trace
-      - name: Tempo
-        uid: tempo
-        type: tempo
-        url: http://tempo.observability.svc.cluster.local:3200
-        jsonData:
-          tracesToLogsV2:
-            datasourceUid: loki
-            spanStartTimeShift: -5m
-            spanEndTimeShift: 5m
-            tags:
-              - {key: service.name, value: service_name}
-            customQuery: true
-            query: '{$${__tags}} | trace_id="$${__trace.traceId}"'
-          tracesToMetrics:
-            datasourceUid: prometheus
-          nodeGraph:
-            enabled: true
-          lokiSearch:
-            datasourceUid: loki
-
-# Dashboards shipped with the stack.
-dashboardProviders:
-  dashboardproviders.yaml:
-    apiVersion: 1
-    providers:
-      - name: toolkit
-        folder: Toolkit
-        type: file
-        options:
-          path: /var/lib/grafana/dashboards/toolkit
-dashboards:
-  toolkit:
-    inventory-system:
-      json: |
-        {
-          "title": "Inventory-System",
-          "uid": "inventory-system",
-          "schemaVersion": 41,
-          "time": {"from": "now-1h", "to": "now"},
-          "refresh": "30s",
-          "panels": [
-            {
-              "type": "timeseries", "title": "Requests per second by status",
-              "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
-              "datasource": {"type": "prometheus", "uid": "prometheus"},
-              "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
-              "targets": [{"refId": "A", "legendFormat": "{{http_status_code}}",
-                "expr": "sum by (http_status_code) (rate(http_server_duration_milliseconds_count{job=\"inventory-system\"}[$__rate_interval]))"}]
-            },
-            {
-              "type": "timeseries", "title": "Latency p50 / p95",
-              "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
-              "datasource": {"type": "prometheus", "uid": "prometheus"},
-              "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
-              "targets": [
-                {"refId": "A", "legendFormat": "p50",
-                  "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_duration_milliseconds_bucket{job=\"inventory-system\"}[$__rate_interval])))"},
-                {"refId": "B", "legendFormat": "p95",
-                  "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_duration_milliseconds_bucket{job=\"inventory-system\"}[$__rate_interval])))"}
-              ]
-            },
-            {
-              "type": "logs", "title": "Logs (open a line for its trace)",
-              "gridPos": {"x": 0, "y": 8, "w": 24, "h": 10},
-              "datasource": {"type": "loki", "uid": "loki"},
-              "targets": [{"refId": "A", "expr": "{service_name=\"inventory-system\"}"}]
-            },
-            {
-              "type": "table", "title": "Recent traces",
-              "gridPos": {"x": 0, "y": 18, "w": 24, "h": 8},
-              "datasource": {"type": "tempo", "uid": "tempo"},
-              "targets": [{"refId": "A", "queryType": "traceql", "limit": 20,
-                "query": "{resource.service.name=\"inventory-system\"}"}],
-              "transformations": [{"id": "organize", "options": {"excludeByName": {"nested": true}}}]
-            }
-          ]
-        }
+  # Dashboards shipped with the stack.
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: toolkit
+          folder: Toolkit
+          type: file
+          options:
+            path: /var/lib/grafana/dashboards/toolkit
+  dashboards:
+    toolkit:
+      inventory-system:
+        json: |
+          {
+            "title": "Inventory-System",
+            "uid": "inventory-system",
+            "schemaVersion": 41,
+            "time": {"from": "now-1h", "to": "now"},
+            "refresh": "30s",
+            "panels": [
+              {
+                "type": "timeseries", "title": "Requests per second by status",
+                "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
+                "datasource": {"type": "prometheus", "uid": "prometheus"},
+                "fieldConfig": {"defaults": {"unit": "reqps"}, "overrides": []},
+                "targets": [{"refId": "A", "legendFormat": "{{http_status_code}}",
+                  "expr": "sum by (http_status_code) (rate(http_server_duration_milliseconds_count{job=\"inventory-system\"}[$__rate_interval]))"}]
+              },
+              {
+                "type": "timeseries", "title": "Latency p50 / p95",
+                "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+                "datasource": {"type": "prometheus", "uid": "prometheus"},
+                "fieldConfig": {"defaults": {"unit": "ms"}, "overrides": []},
+                "targets": [
+                  {"refId": "A", "legendFormat": "p50",
+                    "expr": "histogram_quantile(0.5, sum by (le) (rate(http_server_duration_milliseconds_bucket{job=\"inventory-system\"}[$__rate_interval])))"},
+                  {"refId": "B", "legendFormat": "p95",
+                    "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_duration_milliseconds_bucket{job=\"inventory-system\"}[$__rate_interval])))"}
+                ]
+              },
+              {
+                "type": "logs", "title": "Logs (open a line for its trace)",
+                "gridPos": {"x": 0, "y": 8, "w": 24, "h": 10},
+                "datasource": {"type": "loki", "uid": "loki"},
+                "targets": [{"refId": "A", "expr": "{service_name=\"inventory-system\"}"}]
+              },
+              {
+                "type": "table", "title": "Recent traces",
+                "gridPos": {"x": 0, "y": 18, "w": 24, "h": 8},
+                "datasource": {"type": "tempo", "uid": "tempo"},
+                "targets": [{"refId": "A", "queryType": "traceql", "limit": 20,
+                  "query": "{resource.service.name=\"inventory-system\"}"}],
+                "transformations": [{"id": "organize", "options": {"excludeByName": {"nested": true}}}]
+              }
+            ]
+          }

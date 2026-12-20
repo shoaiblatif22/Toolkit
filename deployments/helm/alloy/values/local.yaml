@@ -1,0 +1,10 @@
+# Local kind cluster: one Alloy pod is enough for one node. It tails pod logs through the
+# Kubernetes API, so it doesn't need to run on every node.
+alloy:
+  controller:
+    type: deployment
+    replicas: 1
+  alloy:
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}

@@ -1,0 +1,8 @@
+# Local kind cluster: small disk and memory.
+tempo:
+  tempo:
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}
+  persistence:
+    size: 2Gi

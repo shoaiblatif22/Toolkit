@@ -1,21 +1,43 @@
-# App of apps: this root Application syncs every child Application in
-# deployments/argocd-manifests/applications, and each child deploys one folder of deployments/apps.
-# Apply once after installing Argo CD: kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
+# App of apps for the Toolkit cluster. Apply once after installing Argo CD:
+#   kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
+# It creates one Argo CD Application per folder in deployments/helm/ (a new folder becomes a new
+# app on the next sync), deploys that folder's chart with values.yaml and values/local.yaml, into
+# a namespace named after the folder.
 apiVersion: argoproj.io/v1alpha1
-kind: Application
+kind: ApplicationSet
 metadata:
-  name: root
+  name: toolkit
   namespace: argocd
 spec:
-  project: default
-  source:
-    repoURL: https://github.com/shoaiblatif22/Toolkit.git
-    targetRevision: main
-    path: deployments/argocd-manifests/applications
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: argocd
-  syncPolicy:
-    automated:
-      prune: true
-      selfHeal: true
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/shoaiblatif22/Toolkit.git
+        revision: main
+        directories:
+          - path: deployments/helm/*
+  template:
+    metadata:
+      name: "{{ .path.basename }}"
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/shoaiblatif22/Toolkit.git
+        targetRevision: main
+        path: "{{ .path.path }}"
+        helm:
+          releaseName: "{{ .path.basename }}"
+          valueFiles:
+            - values.yaml
+            - values/local.yaml
+          ignoreMissingValueFiles: true
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{ .path.basename }}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true

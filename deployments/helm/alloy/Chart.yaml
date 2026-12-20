@@ -1,0 +1,9 @@
+apiVersion: v2
+name: alloy
+description: Grafana Alloy, the collector for every app's traces, metrics and logs. Wraps the upstream alloy chart with Toolkit's values.
+type: application
+version: 0.1.0
+dependencies:
+  - name: alloy
+    version: 1.17.0
+    repository: https://grafana.github.io/helm-charts
