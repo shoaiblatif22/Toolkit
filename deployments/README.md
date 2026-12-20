@@ -55,14 +55,24 @@ kubectl -n argocd rollout status deploy/argocd-server
 kubectl apply -f deployments/argocd-manifests/argo-manifest.yaml
 ```
 
-Open the Argo CD UI:
+Publish the Argo CD UI on NodePort 30443, which `kind-cluster.yaml` maps to port 8443, and get
+the admin password:
 
 ```sh
-kubectl -n argocd port-forward svc/argocd-server 8080:443
+kubectl -n argocd patch svc argocd-server -p '{"spec":{"type":"NodePort","ports":[{"port":443,"nodePort":30443}]}}'
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
 ```
 
-Then browse to <https://localhost:8080> and sign in as `admin`. Argo CD deploys whatever is on
+Then browse to <https://localhost:8443> (on a VM, its IP) and sign in as `admin`.
+
+| URL | What |
+| --- | --- |
+| <https://localhost:8443> | Argo CD |
+| <http://localhost:3000> | Grafana (`admin` / `local-grafana`) |
+| <http://localhost:8000> | Inventory-System API and back office |
+
+The port mappings only take effect when the cluster is created. For a cluster made before them,
+recreate it: `kind delete cluster --name toolkit`, then run the steps above again. Argo CD deploys whatever is on
 Toolkit's `main` branch, so push a change there to see it sync.
 
 ## Inventory-System
@@ -80,9 +90,12 @@ gives you everything in the cluster, with nothing to create by hand:
    `/health` (liveness) and `/ready` (readiness: both databases reachable).
 
 ```sh
-kubectl -n inventory-system get pods                                        # wait for 1/1
-kubectl -n inventory-system port-forward svc/inventory-system-api 8000:80   # http://localhost:8000
+kubectl -n inventory-system get pods   # wait for 1/1
 ```
+
+Then open <http://localhost:8000> (API docs at `/docs`, back office at `/back-office/products`).
+It's a NodePort (30800) that `kind-cluster.yaml` maps to port 8000 on your machine, so no
+port-forward is needed; on a VM, use the VM's IP instead of localhost.
 
 To load the demo shop, pipe Inventory-System's seed into the database pod:
 
@@ -158,13 +171,8 @@ every other pod's stdout ---------> Alloy --logs--> Loki
 | Prometheus | `prometheus-community/prometheus` | Scrapes the cluster and receives the apps' OTLP metrics that Alloy remote-writes (3 days). |
 | Grafana | `grafana-community/grafana` | Prometheus, Loki and Tempo set up as data sources and linked: a trace opens its logs, a log line opens its trace. Ships an Inventory-System dashboard in the Toolkit folder. |
 
-Open Grafana:
-
-```sh
-kubectl -n grafana port-forward svc/grafana 3000:80   # http://localhost:3000
-```
-
-Sign in as `admin` with the public local password `local-grafana` (set in
+Open Grafana at <http://localhost:3000> (NodePort 30300, mapped by `kind-cluster.yaml`; on a VM,
+use the VM's IP). Sign in as `admin` with the public local password `local-grafana` (set in
 `helm/grafana/values/local.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
 (`{service_name="inventory-system"}` for the app, `{namespace="argocd"}` for a namespace's pods).
 
