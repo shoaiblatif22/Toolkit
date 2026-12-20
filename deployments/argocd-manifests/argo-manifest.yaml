@@ -5,7 +5,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: toolkit
+  name: app
   namespace: argocd
 spec:
   destination:
@@ -14,7 +14,7 @@ spec:
   source:
     path: deployments/helm/argocd-cluster-definitions
     repoURL: https://github.com/shoaiblatif22/Toolkit.git
-    targetRevision: HEAD
+    targetRevision: main
     helm:
       valueFiles:
         - clusters/local.yaml
