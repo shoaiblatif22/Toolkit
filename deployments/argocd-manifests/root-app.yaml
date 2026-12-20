@@ -1,5 +1,6 @@
-# App of apps: Argo CD syncs every Application in deployments/apps.
-# Apply once after installing Argo CD: kubectl apply -f deployments/bootstrap/root-app.yaml
+# App of apps: this root Application syncs every child Application in
+# deployments/argocd-manifests/applications, and each child deploys one folder of deployments/apps.
+# Apply once after installing Argo CD: kubectl apply -f deployments/argocd-manifests/root-app.yaml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,7 +11,7 @@ spec:
   source:
     repoURL: https://github.com/shoaiblatif22/Toolkit.git
     targetRevision: main
-    path: deployments/apps
+    path: deployments/argocd-manifests/applications
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd
