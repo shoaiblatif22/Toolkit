@@ -1,0 +1,3 @@
+# Helm dependencies of the wrapper charts in deployments/helm (Argo CD builds them)
+deployments/helm/*/charts/
+deployments/helm/*/Chart.lock

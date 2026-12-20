@@ -1,13 +1,12 @@
-# Tempo: one pod storing traces on local disk, for a local kind cluster.
-# Upstream chart: grafana-community/tempo. Alloy sends traces over OTLP gRPC to port 4317
+# Tempo: one pod storing traces on local disk.
+# Wraps the upstream chart grafana-community/tempo. Alloy sends traces over OTLP gRPC to port 4317
 # (the chart's default receivers).
+# Every setting for the upstream chart sits under `tempo:`. values/local.yaml overrides
+# these for the local kind cluster.
 tempo:
-  reportingEnabled: false
-  retention: 24h
-  resources:
-    requests: {cpu: 100m, memory: 256Mi}
-    limits: {memory: 1Gi}
+  tempo:
+    reportingEnabled: false
+    retention: 24h
 
-persistence:
-  enabled: true
-  size: 2Gi
+  persistence:
+    enabled: true

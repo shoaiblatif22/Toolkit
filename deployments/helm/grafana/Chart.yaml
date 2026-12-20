@@ -1,0 +1,9 @@
+apiVersion: v2
+name: grafana
+description: Grafana with Prometheus, Loki and Tempo data sources. Wraps the upstream grafana chart with Toolkit's values.
+type: application
+version: 0.1.0
+dependencies:
+  - name: grafana
+    version: 15.5.0
+    repository: https://grafana-community.github.io/helm-charts

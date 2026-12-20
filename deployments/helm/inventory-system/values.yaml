@@ -1,5 +1,5 @@
-# Defaults for the Inventory-System chart. Each environment layers its own values file on top
-# (values-local.yaml, values-production.yaml); a later file wins key by key.
+# Defaults for the Inventory-System chart. Each environment layers its own file from values/ on
+# top (values/local.yaml, values/production.yaml); a later file wins key by key.
 
 image:
   registry: ghcr.io
@@ -27,10 +27,10 @@ config:
   APP_ENV: production
 
 # OpenTelemetry: the API sends traces, metrics and logs over OTLP (HTTP) to this collector,
-# the Alloy in deployments/helm/alloy. Empty turns exporting off; logs then only
+# the Alloy in deployments/helm/alloy (namespace alloy). Empty turns exporting off; logs then only
 # go to stdout, which Alloy still collects from the pod.
 telemetry:
-  otlpEndpoint: http://alloy.observability.svc.cluster.local:4318
+  otlpEndpoint: http://alloy.alloy.svc.cluster.local:4318
   serviceName: inventory-system
   logLevel: INFO
 

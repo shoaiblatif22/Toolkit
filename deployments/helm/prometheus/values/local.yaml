@@ -1,0 +1,8 @@
+# Local kind cluster: small disk and memory.
+prometheus:
+  server:
+    persistentVolume:
+      size: 2Gi
+    resources:
+      requests: {cpu: 100m, memory: 256Mi}
+      limits: {memory: 1Gi}

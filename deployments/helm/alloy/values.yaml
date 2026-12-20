@@ -1,114 +1,110 @@
 # Alloy: the one collector. Apps send OpenTelemetry traces, metrics and logs to
-# http://alloy.observability.svc.cluster.local:4318 (OTLP HTTP) or :4317 (OTLP gRPC); Alloy
+# http://alloy.alloy.svc.cluster.local:4318 (OTLP HTTP) or :4317 (OTLP gRPC); Alloy
 # ships traces to Tempo, logs to Loki and metrics to Prometheus. It also tails the stdout of
 # every other pod into Loki, so the whole cluster's logs are in one place.
-# Upstream chart: grafana/alloy.
-crds:
-  create: false   # PodLogs CRD; not used here
-
-controller:
-  type: deployment   # one pod is enough for one kind node; it tails logs via the API, not hostPath
-  replicas: 1
-
+# Wraps the upstream chart grafana/alloy.
+# Every setting for the upstream chart sits under `alloy:`. values/local.yaml overrides
+# these for the local kind cluster.
 alloy:
-  enableReporting: false
-  extraPorts:
-    - name: otlp-grpc
-      port: 4317
-      targetPort: 4317
-      protocol: TCP
-    - name: otlp-http
-      port: 4318
-      targetPort: 4318
-      protocol: TCP
-  resources:
-    requests: {cpu: 50m, memory: 128Mi}
-    limits: {memory: 512Mi}
-  configMap:
-    content: |
-      // ---- OpenTelemetry from apps (OTLP) ----
-      otelcol.receiver.otlp "apps" {
-        grpc { endpoint = "0.0.0.0:4317" }
-        http { endpoint = "0.0.0.0:4318" }
-        output {
-          traces  = [otelcol.processor.batch.apps.input]
-          metrics = [otelcol.processor.batch.apps.input]
-          logs    = [otelcol.processor.batch.apps.input]
+  crds:
+    create: false   # PodLogs CRD; not used here
+
+  alloy:
+    enableReporting: false
+    extraPorts:
+      - name: otlp-grpc
+        port: 4317
+        targetPort: 4317
+        protocol: TCP
+      - name: otlp-http
+        port: 4318
+        targetPort: 4318
+        protocol: TCP
+    configMap:
+      content: |
+        // ---- OpenTelemetry from apps (OTLP) ----
+        otelcol.receiver.otlp "apps" {
+          grpc { endpoint = "0.0.0.0:4317" }
+          http { endpoint = "0.0.0.0:4318" }
+          output {
+            traces  = [otelcol.processor.batch.apps.input]
+            metrics = [otelcol.processor.batch.apps.input]
+            logs    = [otelcol.processor.batch.apps.input]
+          }
         }
-      }
 
-      otelcol.processor.batch "apps" {
-        output {
-          traces  = [otelcol.exporter.otlp.tempo.input]
-          metrics = [otelcol.exporter.prometheus.apps.input]
-          logs    = [otelcol.exporter.otlphttp.loki.input]
+        otelcol.processor.batch "apps" {
+          output {
+            traces  = [otelcol.exporter.otlp.tempo.input]
+            metrics = [otelcol.exporter.prometheus.apps.input]
+            logs    = [otelcol.exporter.otlphttp.loki.input]
+          }
         }
-      }
 
-      otelcol.exporter.otlp "tempo" {
-        client {
-          endpoint = "tempo.observability.svc.cluster.local:4317"
-          tls { insecure = true }
+        otelcol.exporter.otlp "tempo" {
+          client {
+            endpoint = "tempo.tempo.svc.cluster.local:4317"
+            tls { insecure = true }
+          }
         }
-      }
 
-      // Loki 3 takes OTLP logs natively; resource attributes such as service.name become
-      // labels and the trace and span IDs become structured metadata.
-      otelcol.exporter.otlphttp "loki" {
-        client { endpoint = "http://loki.observability.svc.cluster.local:3100/otlp" }
-      }
-
-      otelcol.exporter.prometheus "apps" {
-        forward_to = [prometheus.remote_write.prometheus.receiver]
-      }
-
-      prometheus.remote_write "prometheus" {
-        endpoint { url = "http://prometheus-server.observability.svc.cluster.local/api/v1/write" }
-      }
-
-      // ---- stdout of every other pod ----
-      discovery.kubernetes "pods" {
-        role = "pod"
-      }
-
-      discovery.relabel "pod_logs" {
-        targets = discovery.kubernetes.pods.targets
-
-        // Apps that already send their logs over OTLP set this annotation, so their lines
-        // aren't stored twice.
-        rule {
-          source_labels = ["__meta_kubernetes_pod_annotation_observability_toolkit_logs"]
-          regex         = "otlp"
-          action        = "drop"
+        // Loki 3 takes OTLP logs natively; resource attributes such as service.name become
+        // labels and the trace and span IDs become structured metadata.
+        otelcol.exporter.otlphttp "loki" {
+          client { endpoint = "http://loki.loki.svc.cluster.local:3100/otlp" }
         }
-        rule {
-          source_labels = ["__meta_kubernetes_namespace"]
-          target_label  = "namespace"
-        }
-        rule {
-          source_labels = ["__meta_kubernetes_pod_name"]
-          target_label  = "pod"
-        }
-        rule {
-          source_labels = ["__meta_kubernetes_pod_container_name"]
-          target_label  = "container"
-        }
-        rule {
-          source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
-          target_label  = "app"
-        }
-        rule {
-          source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
-          separator     = "/"
-          target_label  = "service_name"
-        }
-      }
 
-      loki.source.kubernetes "pods" {
-        targets    = discovery.relabel.pod_logs.output
-        forward_to = [loki.write.loki.receiver]
-      }
+        otelcol.exporter.prometheus "apps" {
+          forward_to = [prometheus.remote_write.prometheus.receiver]
+        }
 
-      loki.write "loki" {
-        endpoint { url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push" }
-      }
+        prometheus.remote_write "prometheus" {
+          endpoint { url = "http://prometheus-server.prometheus.svc.cluster.local/api/v1/write" }
+        }
+
+        // ---- stdout of every other pod ----
+        discovery.kubernetes "pods" {
+          role = "pod"
+        }
+
+        discovery.relabel "pod_logs" {
+          targets = discovery.kubernetes.pods.targets
+
+          // Apps that already send their logs over OTLP set this annotation, so their lines
+          // aren't stored twice.
+          rule {
+            source_labels = ["__meta_kubernetes_pod_annotation_observability_toolkit_logs"]
+            regex         = "otlp"
+            action        = "drop"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_namespace"]
+            target_label  = "namespace"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_name"]
+            target_label  = "pod"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_container_name"]
+            target_label  = "container"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_pod_label_app_kubernetes_io_name"]
+            target_label  = "app"
+          }
+          rule {
+            source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_container_name"]
+            separator     = "/"
+            target_label  = "service_name"
+          }
+        }
+
+        loki.source.kubernetes "pods" {
+          targets    = discovery.relabel.pod_logs.output
+          forward_to = [loki.write.loki.receiver]
+        }
+
+        loki.write "loki" {
+          endpoint { url = "http://loki.loki.svc.cluster.local:3100/loki/api/v1/push" }
+        }

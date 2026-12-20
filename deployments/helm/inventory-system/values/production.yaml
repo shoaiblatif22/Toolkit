@@ -1,5 +1,5 @@
-# Example for a real environment. Not used by any Argo CD Application yet: copy
-# argocd-manifests/applications/inventory-system.yaml and list this file under valueFiles to use it.
+# Example for a real environment, not deployed by argo-manifest.yaml (which uses
+# values/local.yaml). See deployments/README.md, "Custom deployments".
 image:
   tag: 0123456789abcdef0123456789abcdef01234567   # pin a commit SHA pushed by CI
   pullPolicy: IfNotPresent
