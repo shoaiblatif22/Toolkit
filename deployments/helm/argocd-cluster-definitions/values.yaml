@@ -1,0 +1,19 @@
+# Defaults for every Application this chart renders. clusters/<cluster>.yaml lists the apps.
+
+# Where the app charts live: deployments/helm/<app> in this repository.
+repoURL: https://github.com/shoaiblatif22/Toolkit.git
+targetRevision: HEAD
+chartsPath: deployments/helm
+
+# The cluster Argo CD deploys to.
+destinationServer: https://kubernetes.default.svc
+project: default
+
+# Values files each app is rendered with, from its own chart folder; a later file wins.
+valueFiles:
+  - values.yaml
+
+# One entry per app: name (the deployments/helm/<name> folder), and optionally namespace
+# (defaults to the name), path (defaults to chartsPath/name) and valueFiles (appended to the
+# defaults above).
+applications: []

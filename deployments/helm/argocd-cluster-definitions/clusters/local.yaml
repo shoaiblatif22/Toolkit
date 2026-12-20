@@ -1,0 +1,12 @@
+# Local kind cluster (deployments/kind-cluster.yaml): every app, with its values/local.yaml.
+valueFiles:
+  - values.yaml
+  - values/local.yaml
+
+applications:
+  - name: inventory-system
+  - name: prometheus
+  - name: loki
+  - name: tempo
+  - name: alloy
+  - name: grafana
