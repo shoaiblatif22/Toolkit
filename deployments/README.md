@@ -2,7 +2,7 @@
 
 A local testing area for deploying apps to Kubernetes with [Argo CD](https://argo-cd.readthedocs.io/),
 using the app-of-apps pattern: one root Application syncs every child Application in
-`argocd-manifests/applications/`, and each child deploys one folder of `apps/`.
+`argocd-manifests/applications/`, and each child deploys one folder of `helm/`.
 
 ```
 deployments/
@@ -12,7 +12,7 @@ deployments/
 │   └── applications/            # one child Application per app (and environment)
 │       ├── inventory-system.yaml
 │       └── prometheus.yaml, grafana.yaml, loki.yaml, tempo.yaml, alloy.yaml
-└── apps/                        # one folder per app
+└── helm/                        # one folder per app: its chart or upstream chart values
     ├── inventory-system/        # our Helm chart
     │   ├── Chart.yaml
     │   ├── values.yaml              # defaults every environment shares
@@ -31,8 +31,8 @@ deployments/
 ```
 root (argocd-manifests/argo-manifest.yaml)
  └── argocd-manifests/applications/*.yaml
-      ├── inventory-system -> apps/inventory-system (Helm chart in this repo)
-      └── alloy, grafana, loki, prometheus, tempo -> upstream chart + apps/<app>/values.yaml
+      ├── inventory-system -> helm/inventory-system (Helm chart in this repo)
+      └── alloy, grafana, loki, prometheus, tempo -> upstream chart + helm/<app>/values.yaml
 ```
 
 ## Start a local cluster
@@ -126,15 +126,15 @@ its last block; create the `inventory_api` login with your own password). Then c
 (edit that file's tag, host and TLS secret first). Check what a values file renders with:
 
 ```sh
-helm template inventory-system deployments/apps/inventory-system \
-  -f deployments/apps/inventory-system/values-production.yaml
+helm template inventory-system deployments/helm/inventory-system \
+  -f deployments/helm/inventory-system/values-production.yaml
 ```
 
 ## Observability
 
 Logs, traces and metrics for everything in the cluster, in the `observability` namespace. Each
 component is an Argo CD Application that installs the upstream Helm chart with Toolkit's
-`apps/<component>/values.yaml`, sized for one kind node.
+`helm/<component>/values.yaml`, sized for one kind node.
 
 ```
 app (OpenTelemetry SDK) --OTLP--> Alloy --traces--> Tempo   --+
@@ -158,7 +158,7 @@ kubectl -n observability port-forward svc/grafana 3000:80   # http://localhost:3
 ```
 
 Sign in as `admin` with the public local password `local-grafana` (set in
-`apps/grafana/values.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
+`helm/grafana/values.yaml`; use `admin.existingSecret` anywhere real). Explore > Tempo searches traces, Explore > Loki searches logs
 (`{service_name="inventory-system"}` for the app, `{namespace="argocd"}` for a namespace's pods).
 
 To send an app's telemetry, point its OpenTelemetry SDK at
@@ -174,8 +174,8 @@ stays well inside Docker Hub's anonymous pull limit. To upgrade a component, bum
 
 ## Add an app
 
-1. Add `apps/<app>/`: copy `apps/inventory-system/` for your own chart, or add just a
-   `values.yaml` for an upstream chart (like `apps/grafana/`).
+1. Add `helm/<app>/`: copy `helm/inventory-system/` for your own chart, or add just a
+   `values.yaml` for an upstream chart (like `helm/grafana/`).
 2. Copy `argocd-manifests/applications/inventory-system.yaml` (own chart) or `grafana.yaml`
    (upstream chart) to `argocd-manifests/applications/<app>.yaml` and change the name, path or
    chart, and namespace.
